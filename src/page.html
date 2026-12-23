@@ -39,7 +39,9 @@ main{display:grid;justify-content:center;gap:8px;padding:8px 10px calc(16px + en
 #cells .last{background:rgba(214,92,24,.34)}
 #cells .from{background:rgba(214,92,24,.15)}
 #cells .sel,.hand .sel{background:rgba(30,80,190,.34)}
-#cells .hint{background:rgba(20,130,80,.42)}
+#cells .hint{background:rgba(20,130,80,.36)}
+#cells .hint.to{background:rgba(12,120,70,.62);box-shadow:inset 0 0 0 3px #0d5636}
+#cells .hint.sel{background:rgba(30,80,190,.34)}
 #cells .chk{background:rgba(205,25,15,.6)}
 #cells .can::after{content:"";position:absolute;width:32%;height:29%;border-radius:50%;background:rgba(24,66,160,.62);pointer-events:none}
 #cells .can.take::after{width:92%;height:92%;border-radius:8px;background:none;border:4px solid rgba(24,66,160,.72)}
@@ -66,6 +68,9 @@ main{display:grid;justify-content:center;gap:8px;padding:8px 10px calc(16px + en
 .b:focus-visible,summary:focus-visible,input:focus-visible+span{outline:3px solid #123c9c;outline-offset:2px}
 .b.go{background:var(--shu);border-color:var(--shu);color:#fff}.b.go:hover{background:#a72a16}
 #tools{grid-area:tools;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}#tools .b{padding:0 4px}
+.two{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(44px,1fr)}.two .b:first-child{border-radius:4px 0 0 4px;border-right:0}.two .b:last-child{border-radius:0 4px 4px 0;font-size:14px}
+#bLock[aria-pressed=true]{background:#17704a;border-color:#17704a;color:#fff}
+#status small{font-size:14px;font-weight:600;color:#0d5636;white-space:nowrap}
 #kifu{grid-area:kifu;background:var(--paper);border-radius:4px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
 #kifu h2{font-size:16px;margin:0;display:flex;justify-content:space-between;align-items:center}
 #list{margin:0;padding:0;list-style:none;overflow-y:auto;height:180px;font-variant-numeric:tabular-nums;overscroll-behavior:contain}
@@ -126,7 +131,7 @@ fieldset{border:0;padding:0;margin:0}legend{font-weight:600;padding:0 0 6px}
   <section class="hand" id="mine" aria-label="手前の持ち駒"></section>
   <div id="tools">
     <button class="b" id="bUndo">待った</button>
-    <button class="b" id="bHint">ヒント</button>
+    <div class="two" id="hintBox"><button class="b" id="bHint">ヒント</button><button class="b" id="bLock" aria-pressed="false" aria-label="ヒントを固定（毎回自動で出す）">固定</button></div>
     <button class="b" id="bResign">投了</button>
     <button class="b" id="bFlip">盤を回す</button>
     <button class="b" id="bSound"></button>
@@ -165,16 +170,16 @@ const STARTNOTE = { hirate: 'おたがい同じ駒で始めます。', kaku: '�
 const calm = matchMedia('(prefers-reduced-motion:reduce)');
 
 let G = { start: 'hirate', moves: [], mode: 'cpu', level: 1, human: 0, result: null };
-let pos, legal = [], sel = null, view = null, flip = false, hint = null, thinking = 0, sound = true, waitPro = false;
+let pos, legal = [], sel = null, view = null, flip = false, hint = null, thinking = 0, sound = true, waitPro = false, lock = false;
 
 // ---- 保存（このブラウザの中だけ） ----
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ G, flip, sound })); } catch (e) {} };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ G, flip, sound, lock })); } catch (e) {} };
 function load() {
   try {
     const d = JSON.parse(localStorage.getItem(KEY)); if (!d || !S.STARTS[d.G.start] || !LEVELS[d.G.level]) return false;
     const p = new S.Position(S.STARTS[d.G.start].sfen);
     for (const m of d.G.moves) { if (!p.legalMoves().includes(m)) return false; p.make(m); }
-    G = d.G; flip = !!d.flip; sound = d.sound !== false; return true;
+    G = d.G; flip = !!d.flip; sound = d.sound !== false; lock = !!d.lock; return true;
   } catch (e) { return false; }
 }
 
@@ -234,7 +239,7 @@ function render() {
     const h = live && hint ? hint : 0, c = [];
     if (s === lt) c.push('last'); if (s === lf) c.push('from');
     if (s === chk) c.push('chk');
-    if (h && (s === (h & 127) || s === (h >> 7 & 127))) c.push('hint');
+    if (h && (s === (h & 127) || s === (h >> 7 & 127))) c.push(s === (h & 127) ? 'hint to' : 'hint');
     if (live && s === sel) c.push('sel');
     if (can.has(s)) c.push(v ? 'can take' : 'can');
     el.className = c.join(' ');
@@ -258,12 +263,13 @@ function render() {
   else if (G.result) { st.textContent = endText(); st.className = 'end'; }
   else {
     const c = chk >= 0 ? '<b>王手</b>' : '';
-    st.innerHTML = c + (cpuTurn() ? '<span class="dots">コンピューターが考え中</span>' : thinking ? '<span class="dots">良い手をさがしています</span>'
-      : `<span>${G.mode === 'cpu' ? 'あなたの番です' : sideName(pos.side) + 'の番です'}</span>`);
+    st.innerHTML = c + (cpuTurn() ? '<span class="dots">コンピューターが考え中</span>' : thinking && !lock ? '<span class="dots">良い手をさがしています</span>'
+      : `<span>${G.mode === 'cpu' ? 'あなたの番です' : sideName(pos.side) + 'の番です'}</span>` + (hint ? `<small>ヒント：${S.moveText(pos, hint, -1).replace(/\(.*/, '')}</small>` : thinking ? '<small class="dots">ヒント</small>' : ''));
   }
   $('info').textContent = (G.mode === 'cpu' ? '強さ：' + LEVELS[G.level].name : 'ふたりで対局') + '　' + S.STARTS[G.start].name;
   $('bUndo').disabled = !G.moves.length || view !== null || (G.mode === 'cpu' && !G.moves.some((m, i) => (i + firstSide()) % 2 === G.human));
-  $('bHint').disabled = !!G.result || cpuTurn() || !!thinking || view !== null;
+  $('bHint').disabled = lock || !!G.result || cpuTurn() || !!thinking || view !== null;
+  $('bLock').setAttribute('aria-pressed', lock);
   $('bResign').disabled = !!G.result || cpuTurn() || view !== null || !G.moves.length;
   $('bSound').textContent = sound ? '音：あり' : '音：なし';
   const at = view === null ? G.moves.length : view;
@@ -294,6 +300,7 @@ function finish(win, why) {
   }, 1100);
 }
 function play(m, dragged) {
+  stopThink();
   const to = m & 127, from = m >> 7 & 127, cap = pos.board[to];
   const a = from > 81 ? document.querySelector(`.hand [data-h="${from}"][data-s="${pos.side}"]`) : cellOf(from), r0 = a && a.getBoundingClientRect();
   pos.make(m); G.moves.push(m); sel = null; hint = null; view = null;
@@ -311,7 +318,8 @@ function play(m, dragged) {
   if (pos.inCheck()) { const o = $('oute'); o.classList.remove('go'); void o.offsetWidth; o.classList.add('go'); }
   save(); next();
 }
-function next() { render(); if (cpuTurn()) ask(LEVELS[G.level].opt, m => play(m), 550); }
+function next() { render(); if (cpuTurn()) ask(LEVELS[G.level].opt, m => play(m), 550); else if (lock) askHint(); }
+function askHint() { if (G.result || cpuTurn() || hint) return; ask({ time: 1500, exact: true }, m => { hint = m; render(); }, 300); render(); }
 
 // ---- 思考は裏側で動かす（画面が固まらないように） ----
 let worker = null, jobId = 0;
@@ -326,7 +334,7 @@ function getWorker() {
 }
 function ask(opt, done, minMs) {
   stopThink(); const id = ++jobId, t0 = Date.now(); thinking = id;
-  if (G.moves.length < 4 && !opt.noise) opt = { depth: 2, noise: 15, time: 2000 }; // 出だしは毎回少し変える
+  if (G.moves.length < 4 && !opt.noise && !opt.exact) opt = { depth: 2, noise: 15, time: 2000 }; // 出だしは毎回少し変える
   const msg = { id, sfen: sfen(), moves: G.moves.slice(), opt };
   const fin = r => { if (id !== jobId) return; setTimeout(() => { if (id !== jobId) return; thinking = 0; done(r.move); }, Math.max(0, minMs - (Date.now() - t0))); };
   const local = () => setTimeout(() => { if (id === jobId) fin(S.think(msg.sfen, msg.moves, opt)); }, 60);
@@ -342,7 +350,6 @@ const myTurn = () => view === null && !G.result && !cpuTurn() && !waitPro;
 function tryMove(to, dragged) {
   const c = targets().filter(m => (m & 127) === to);
   if (!c.length) return false;
-  if (thinking) stopThink();
   if (c.length === 1) { play(c[0], dragged); return true; }
   // 成る・成らないを聞く
   waitPro = true;
@@ -357,7 +364,7 @@ function tryMove(to, dragged) {
   return true;
 }
 function cancelPro() { $('pro').hidden = true; waitPro = false; sel = null; render(); }
-function choose(code) { sel = sel === code ? null : code; hint = null; render(); }
+function choose(code) { sel = sel === code ? null : code; if (!lock) hint = null; render(); }
 let skipClick = false;
 $('cells').addEventListener('click', e => {
   if (skipClick) { skipClick = false; return; }
@@ -388,7 +395,7 @@ const dragEl = () => drag.hand ? document.querySelector(`.hand [data-h="${drag.c
 document.addEventListener('pointermove', e => {
   if (!drag) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-  if (!drag.on) { if (Math.hypot(dx, dy) < 6) return; drag.on = true; sel = drag.code; hint = null; render(); }
+  if (!drag.on) { if (Math.hypot(dx, dy) < 6) return; drag.on = true; sel = drag.code; if (!lock) hint = null; render(); }
   const el = dragEl(), k = el && el.querySelector('.k'); if (!k) return;
   el.style.zIndex = 7; el.closest('#board,.hand').style.zIndex = 7; if (drag.hand) el.closest('.hand').style.position = 'relative';
   k.style.transform = `translate(${dx}px,${dy}px)` + (k.classList.contains('g') ? ' rotate(180deg)' : '');
@@ -410,7 +417,8 @@ $('bUndo').onclick = () => {
   else G.moves.pop();
   view = null; rebuild(); save(); next();
 };
-$('bHint').onclick = () => { sel = null; ask({ time: 1500 }, m => { hint = m; render(); }, 300); render(); };
+$('bHint').onclick = () => { sel = null; hint = null; askHint(); };
+$('bLock').onclick = () => { lock = !lock; if (lock) askHint(); else { if (!cpuTurn()) stopThink(); hint = null; } save(); render(); };
 $('bResign').onclick = () => $('dResign').showModal();
 $('bNo').onclick = () => $('dResign').close();
 $('bYes').onclick = () => { $('dResign').close(); finish(pos.side ^ 1, '投了'); };
