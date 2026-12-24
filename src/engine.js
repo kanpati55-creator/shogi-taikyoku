@@ -62,8 +62,19 @@ var Shogi = (function () {
   const ATK = [0, 46, 32, 15, 5, 0, 0, 0, 0], DEF = [0, 26, 12, 3, 0, 0, 0, 0, 0];
   const NEAR = [0, 4, 4, 5, 9, 10, 4, 5, 0, 10, 10, 10, 10, 0, 11, 13];
 
+  // 玉の危なさ（ヒント専用）。近くにいる攻め駒と持ち駒が増えるほど、急に大きくなる。
+  const AU = [0, 3, 4, 4, 6, 7, 4, 6, 0, 7, 7, 7, 7, 0, 9, 11], AD = [0, 3, 2, 1, 0, 0, 0, 0, 0]; // 駒の強さ × 近さ
+  const HU = [0, 1, 3, 3, 6, 8, 5, 9];
+  function danger(units, hand, guards) {
+    let h = 0;
+    for (let t = 1; t < 8; t++) if (hand[t]) h += HU[t] * (hand[t] > 2 ? 2 : hand[t]);
+    const v = units * (units + h * 2) / (4 + guards * 2) | 0;
+    return v > 1200 ? 1200 : v;
+  }
+
   class Position {
     constructor(sfen) {
+      this.careful = false; // true のとき、玉の危なさも点数に入れる
       this.board = new Int8Array(81);
       this.hand = [new Int8Array(8), new Int8Array(8)];
       this.king = [-1, -1];
@@ -230,6 +241,15 @@ var Shogi = (function () {
           v += p > 0 ? mob * 4 : -mob * 4;
         }
       }
+      if (this.careful) {
+        let u0 = 0, u1 = 0, g0 = 0, g1 = 0; // u: 相手玉に迫る駒、g: 自玉を守る金銀
+        for (let s = 0; s < 81; s++) {
+          const p = b[s];
+          if (p > 0) { u0 += AU[p] * AD[DIST[k1 * 81 + s]]; if (((p >= GI && p <= KI) || (p > 8 && p < 13)) && DIST[k0 * 81 + s] < 3) g0++; }
+          else if (p < 0) { u1 += AU[-p] * AD[DIST[k0 * 81 + s]]; if (((p <= -GI && p >= -KI) || (p < -8 && p > -13)) && DIST[k1 * 81 + s] < 3) g1++; }
+        }
+        v += danger(u0, this.hand[0], g1) - danger(u1, this.hand[1], g0);
+      }
       v += this.score;
       return (this.side ? -v : v) + 10;
     }
@@ -253,16 +273,18 @@ var Shogi = (function () {
 
   // ---- コンピューターの思考 ----
   const MATE = 30000, TTN = 1 << 19, STOP = { stop: true };
-  let ttKey, ttMove, ttInfo; // info: 点数<<16 | 深さ<<8 | 種類
+  const tables = []; // 読みの記憶。点数のつけ方が違うので、相手用とヒント用を分ける
   function think(startSfen, moves, opt) {
-    if (!ttKey) { ttKey = new Int32Array(TTN); ttMove = new Int32Array(TTN); ttInfo = new Int32Array(TTN); }
-    const pos = new Position(startSfen);
+    const careful = !!opt.careful, tn = careful ? 1 : 0;
+    if (!tables[tn]) tables[tn] = [new Int32Array(TTN), new Int32Array(TTN), new Int32Array(TTN)];
+    const [ttKey, ttMove, ttInfo] = tables[tn]; // info: 点数<<16 | 深さ<<8 | 種類
+    const pos = new Position(startSfen); pos.careful = careful;
     const hs1 = [pos.h1], hs2 = [pos.h2], chk = [pos.inCheck()];
     for (const m of moves) { pos.make(m); hs1.push(pos.h1); hs2.push(pos.h2); chk.push(pos.inCheck()); }
     pos.undoStack.length = 0;
     const base = hs1.length - 1;
     const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
-    const t0 = now(), deadline = t0 + (opt.time || 1000);
+    const t0 = now(); let deadline = t0 + (opt.time || 1000);
     const history = new Int32Array(1 << 15), killers = [], lists = [], scores = [];
     for (let i = 0; i < 128; i++) { killers.push([0, 0]); lists.push([]); scores.push([]); }
     let nodes = 0;
@@ -418,6 +440,7 @@ var Shogi = (function () {
           if (i === 0) v = -search(-MATE, -alpha, d - 1, 1, true);
           else { v = -search(-alpha - 1, -alpha, d - 1, 1, true); if (v > alpha) v = -search(-MATE, -alpha, d - 1, 1, true); }
           pos.undo();
+          if (careful && i === 0 && d > 3 && v < bestScore - 120) deadline = t0 + opt.time * 1.5; // 形勢が急に悪くなる手なら、時間を足して別の手を探す
           if (v > alpha) { alpha = v; bestMove = m; bestScore = v; }
         }
         done = d;

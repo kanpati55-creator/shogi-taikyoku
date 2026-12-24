@@ -160,12 +160,13 @@ fieldset{border:0;padding:0;margin:0}legend{font-weight:600;padding:0 0 6px}
 <script>
 {
 const $ = id => document.getElementById(id), S = Shogi, KEY = 'shogi-app-v1';
+// ヒントは相手の2倍以上の時間を使う（hint: ミリ秒）。同じ時間では五分にしかならない
 const LEVELS = [
   { name: 'はじめて', note: 'よくうっかりします。駒の動きを覚えたばかりの方に。', opt: { depth: 1, noise: 400, time: 3000 } },
   { name: 'やさしい', note: '1手先だけ考えます。ときどき悪い手を指します。', opt: { depth: 2, noise: 90, time: 3000 } },
   { name: 'ふつう', note: 'ただで取れる駒は見のがしません。', opt: { depth: 3, noise: 35, time: 3000 } },
-  { name: 'つよい', note: '数手先まで読みます。', opt: { depth: 4, time: 2000 } },
-  { name: '本気', note: '毎回3秒ほど考えて、読めるだけ読みます。', opt: { time: 3000 } }];
+  { name: 'つよい', note: '数手先まで読みます。', opt: { depth: 4, time: 2000 }, hint: 2500 },
+  { name: '本気', note: '毎回3秒ほど考えて、読めるだけ読みます。ヒントも6秒ほどかけて考えます。', opt: { time: 3000 }, hint: 6000 }];
 const STARTNOTE = { hirate: 'おたがい同じ駒で始めます。', kaku: '上手が角なしで始めます。', hisha: '上手が飛車なしで始めます。', ni: '上手が飛車と角なしで始めます。', yon: '上手が飛車・角・香車2枚なしで始めます。', roku: '上手が飛車・角・香車・桂馬なしで始めます。' };
 const calm = matchMedia('(prefers-reduced-motion:reduce)');
 
@@ -319,7 +320,7 @@ function play(m, dragged) {
   save(); next();
 }
 function next() { render(); if (cpuTurn()) ask(LEVELS[G.level].opt, m => play(m), 550); else if (lock) askHint(); }
-function askHint() { if (G.result || cpuTurn() || hint) return; ask({ time: 1500, exact: true }, m => { hint = m; render(); }, 300); render(); }
+function askHint() { if (G.result || cpuTurn() || hint) return; ask({ time: G.mode === 'cpu' && LEVELS[G.level].hint || 1500, careful: true, exact: true }, m => { hint = m; render(); }, 300); render(); }
 
 // ---- 思考は裏側で動かす（画面が固まらないように） ----
 let worker = null, jobId = 0;
