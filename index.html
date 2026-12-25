@@ -79,6 +79,8 @@ main{display:grid;justify-content:center;gap:8px;padding:8px 10px calc(16px + en
 #list span{width:2.2em;text-align:right;opacity:.75}
 #nav{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}#nav .b{padding:0}
 #kifu .b{min-height:40px;font-size:14px}
+#redo{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}#redo .b{min-height:44px;padding:0 6px}
+#bFrom:not(:disabled){background:#17704a;border-color:#17704a;color:#fff}
 
 /* 成るかどうか・お知らせ */
 #pro{position:absolute;z-index:6;background:#fff;border-radius:6px;box-shadow:0 6px 22px rgba(0,0,0,.5);display:flex;padding:6px;gap:6px}
@@ -100,6 +102,7 @@ fieldset{border:0;padding:0;margin:0}legend{font-weight:600;padding:0 0 6px}
 .note{margin:6px 0 0;font-size:13.5px;color:var(--sub);min-height:1.5em}
 .row{display:flex;gap:8px}.row .b{flex:1}
 
+@media(max-width:899px){#list{order:1}}
 @media(max-width:480px){dialog form{padding:14px 14px 16px;gap:13px}.seg span{font-size:13px;padding:0}}
 @media(min-width:900px){
   :root{--c:min(calc((100vw - 580px)/9.45),calc((100dvh - 118px)/9.9),76px)}
@@ -141,6 +144,7 @@ fieldset{border:0;padding:0;margin:0}legend{font-weight:600;padding:0 0 6px}
     <h2>棋譜 <button class="b" id="bCopy">コピー</button></h2>
     <ol id="list"></ol>
     <div id="nav"><button class="b" data-n="first" aria-label="最初の局面へ">最初</button><button class="b" data-n="prev" aria-label="1手戻って見る">◀</button><button class="b" data-n="next" aria-label="1手進めて見る">▶</button><button class="b" data-n="last" aria-label="今の局面へ">最新</button></div>
+    <div id="redo"><button class="b" id="bFrom">ここから指す</button><button class="b" id="bSwap" hidden></button></div>
   </section>
 </main>
 
@@ -153,7 +157,7 @@ fieldset{border:0;padding:0;margin:0}legend{font-weight:600;padding:0 0 6px}
   <div class="row"><button class="b" type="button" id="bCancel">やめる</button><button class="b go" id="bStart">対局をはじめる</button></div>
 </form></dialog>
 
-<dialog id="dEnd" aria-labelledby="tEnd"><h2 id="tEnd"></h2><div class="pad"><p id="pEnd" style="margin:0"></p><div class="row"><button class="b" id="bLook">棋譜を見る</button><button class="b go" id="bAgain">もう一局</button></div></div></dialog>
+<dialog id="dEnd" aria-labelledby="tEnd"><h2 id="tEnd"></h2><div class="pad"><p id="pEnd" style="margin:0"></p><p class="note" style="margin:0">「棋譜を見る」で前の場面に戻ると、そこから指し直せます。</p><div class="row"><button class="b" id="bLook">棋譜を見る</button><button class="b go" id="bAgain">もう一局</button></div></div></dialog>
 <dialog id="dResign" aria-labelledby="tRes"><h2 id="tRes">投了しますか？</h2><div class="pad"><p style="margin:0">ここで負けを認めて、対局を終わります。</p><div class="row"><button class="b" id="bNo">続ける</button><button class="b go" id="bYes">投了する</button></div></div></dialog>
 
 <script id="engine">
@@ -651,8 +655,9 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ G, flip, s
 function load() {
   try {
     const d = JSON.parse(localStorage.getItem(KEY)); if (!d || !S.STARTS[d.G.start] || !LEVELS[d.G.level]) return false;
-    const p = new S.Position(S.STARTS[d.G.start].sfen);
-    for (const m of d.G.moves) { if (!p.legalMoves().includes(m)) return false; p.make(m); }
+    const ok = moves => { const p = new S.Position(S.STARTS[d.G.start].sfen); return moves.every(m => p.legalMoves().includes(m) && (p.make(m), true)); };
+    if (!ok(d.G.moves)) return false;
+    if (d.G.alt && !ok(d.G.alt.moves)) { d.G.alt = null; d.G.branch = false; }
     G = d.G; flip = !!d.flip; sound = d.sound !== false; lock = !!d.lock; return true;
   } catch (e) { return false; }
 }
@@ -733,7 +738,7 @@ function render() {
   $('ro').innerHTML = (flip ? [...kan].reverse() : kan).map(n => `<span>${n}</span>`).join('');
   // 状態
   const st = $('status'); st.className = '';
-  if (view !== null) st.textContent = `${view}手目を表示しています`;
+  if (view !== null) st.textContent = view ? `${view}手目を表示しています` : '最初の場面を表示しています';
   else if (G.result) { st.textContent = endText(); st.className = 'end'; }
   else {
     const c = chk >= 0 ? '<b>王手</b>' : '';
@@ -748,6 +753,8 @@ function render() {
   $('bSound').textContent = sound ? '音：あり' : '音：なし';
   const at = view === null ? G.moves.length : view;
   $('nav').querySelectorAll('button').forEach(b => b.disabled = /first|prev/.test(b.dataset.n) ? at === 0 : view === null);
+  $('bFrom').disabled = view === null;
+  $('bSwap').hidden = !G.alt; $('bSwap').textContent = G.branch ? '元の対局に戻す' : '指し直しに戻す';
   $('list').querySelectorAll('button').forEach((b, i) => { b.classList.toggle('on', i + 1 === at); });
   const cur = $('list').children[at - 1]; if (cur) { const l = $('list'); const y = cur.offsetTop - l.offsetTop; if (y < l.scrollTop || y > l.scrollTop + l.clientHeight - 34) l.scrollTop = y - l.clientHeight + 40; } else $('list').scrollTop = 0;
 }
@@ -909,6 +916,18 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft') go(at - 1); else if (e.key === 'ArrowRight') go(at + 1);
   else if (e.key === 'Escape') { if (waitPro) cancelPro(); else if (sel !== null) { sel = null; render(); } }
 });
+// 途中から指し直す。元の対局は G.alt に残し、ボタンで行き来できる（G.branch: いま指し直しのほうを表示中か）
+$('bFrom').onclick = () => {
+  if (view === null) return;
+  stopThink();
+  if (!G.branch) { G.alt = { moves: G.moves, result: G.result }; G.branch = true; }
+  G.moves = G.moves.slice(0, view); G.result = null; view = null; rebuild(); save(); next();
+};
+$('bSwap').onclick = () => {
+  stopThink();
+  const a = G.alt; G.alt = { moves: G.moves, result: G.result }; G.moves = a.moves; G.result = a.result; G.branch = !G.branch;
+  view = null; rebuild(); save(); next();
+};
 function kif() { // ほかの将棋ソフトでも読める KIF 形式
   const p = new S.Position(sfen()), hi = G.start === 'hirate'; let prev = -1;
   const l = ['手合割：' + S.STARTS[G.start].name, (hi ? '先手' : '下手') + '：' + who(0), (hi ? '後手' : '上手') + '：' + who(1), '手数----指手---------消費時間--'];
