@@ -21,6 +21,16 @@ ck('詰み 頭金', mt('4k4/9/4P4/9/9/9/9/9/4K4 b G 1'), 1); ck('詰み 香を�
   P.load(H, g); ck('詰み 実戦の9手詰', P.x.mate(500) > 0 && P.io[4] === 9, true);
   for (let q = 0; q < 20; q++) { const l = g.slice(), p = new S.Position(H); l.forEach(m => p.make(m)); let i = 0; for (; i < 60; i++) { const L = p.legalMoves(); if (!L.length) break; let m; if (i % 2) m = L[Math.random() * L.length | 0]; else { P.load(H, l); m = P.x.mate(500); if (!L.includes(m)) { i = 99; break; } } p.make(m); l.push(m); } if (i > 59 || p.side === (g.length & 1)) { ck('詰みの手順', i, '詰み'); break; } }
 }
-// 作戦: どの作戦も、先手・後手の最初の手から組み立てに入れる
-for (const n in makePro.PLANS) for (const h of [[], [7860]]) { const p = P.load(H, h), x = P.think(H, h, { time: 400, plan: n }); ck('作戦 ' + n + (h.length ? ' 後手 ' : ' 先手 ') + S.moveText(p, x.move, -1), !!x.plan && p.legalMoves().includes(x.move), true); }
+// 点検: 指すと詰まされる手を選ばない（2026-12-25 に実際に見落としていた局面から）
+{ let bad2 = 0; const L = JSON.parse(r('test-mated.json')); for (const h of L) { P.x.clear(); const m = P.think(H, h, { time: 1000, mate: 12 }).move; P.load(H, h.concat(m)); if (P.x.mate(500)) bad2++; } ck('指すと詰まされる手（' + L.length + '問中2問まで）', bad2 <= 2, true); }
+{ // 勝勢なのに「１四歩打・１三歩成」をくり返して歩を捨てていた局面（2026-12-25）。くり返しの手を選ばない
+  const h = JSON.parse(r('test-loop.json')), p = P.load(H, h); for (const t of [500, 1500]) { P.x.clear(); const m = P.think(H, h, { time: t, mate: 12 }).move; ck('歩を捨てるくり返しをしない ' + S.moveText(p, m, -1), S.moveText(p, m, -1).startsWith('１四歩'), false); }
+}
+// 作戦: アプリと同じく定跡つきで30手まで指す。振り飛車なら飛車を必ず振り、ほかは作戦の手が4回以上入るか（後手の矢倉は、相手の角交換などで組めないことがあるので1回以上）
+const book = require('./book.js').build(S);
+for (const n in makePro.PLANS) for (const me of [0, 1]) {
+  const h = [], p = new S.Position(H); let c = 0, swung = !/飛車/.test(n);
+  for (let i = 0; i < 30; i++) { const x = P.think(H, h, p.side === me ? { time: 400, mate: 12, plan: n, book } : { time: 80 }); if (!p.legalMoves().includes(x.move)) throw new Error('反則の手'); if (p.side === me) { if (x.plan) c++; const a = x.move >> 7 & 127, b = x.move & 127; if (a < 81 && Math.abs(p.board[a]) === S.HI && (me ? 8 - b % 9 : b % 9) < 6) swung = true; } p.make(x.move); h.push(x.move); }
+  ck(`作戦 ${n} ${me ? '後手' : '先手'}（作戦の手 ${c}回）`, /飛車/.test(n) ? swung : c > (n === '矢倉' && me ? 0 : 3), true);
+}
 console.log(bad ? bad + '件 不合格' : 'すべて合格'); process.exit(bad ? 1 : 0);

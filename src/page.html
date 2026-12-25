@@ -376,9 +376,9 @@ function ask(opt, done, minMs) {
   run(opt, done, minMs, id, t0);
 }
 function run(opt, done, minMs, id, t0) {
-  if (opt.book && pro) { // 定跡にある局面なら、その中から選ぶ
-    const c = (pro.book[pos.key()] || []).filter(m => legal.includes(m));
-    if (c.length) { const m = c[Math.random() * c.length | 0]; setTimeout(() => { if (id !== jobId) return; thinking = 0; done(m); }, Math.max(0, minMs + 250 - (Date.now() - t0))); return; }
+  if ((opt.book || opt.plan) && pro) { // 定跡にある局面なら、その中から選ぶ（ヒントは、選んだ作戦の定跡だけ）
+    const c = (pro.book[pos.key() + (opt.plan ? '|' + opt.plan + pos.side : '')] || []).filter(m => legal.includes(m));
+    if (c.length) { const m = c[Math.random() * c.length | 0]; setTimeout(() => { if (id !== jobId) return; thinking = 0; done(m, { plan: !!opt.plan }); }, Math.max(0, minMs + 250 - (Date.now() - t0))); return; }
   }
   if (G.moves.length < 4 && !opt.noise && !opt.exact && !opt.pro) opt = { depth: 2, noise: 15, time: 2000 }; // 出だしは毎回少し変える
   const msg = { id, sfen: sfen(), moves: G.moves.slice(), opt };

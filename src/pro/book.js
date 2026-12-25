@@ -1,6 +1,11 @@
 // book.txt を、局面ごとの候補手の表に直す。  node src/pro/book.js 重み で点検もできる
 const fs = require('fs'), path = require('path'), r = f => fs.readFileSync(path.join(__dirname, f), 'utf8');
 const Z = '１２３４５６７８９', K = '一二三四五六七八九';
+// 定跡の名前から、ヒントの「作戦」のどれにあたるか（振り飛車は、振る側の手だけ）
+function plansOf(name, side) {
+  const w = ['四間飛車', '三間飛車', '中飛車', '矢倉', '棒銀'].find(w => name.includes(w)); if (!w) return [];
+  return /飛車$/.test(w) && side !== (/^先手/.test(name) ? 0 : 1) ? [] : [w];
+}
 function build(S, each) {
   const H = S.STARTS.hirate.sfen, book = {};
   for (const line of r('book.txt').split('\n')) {
@@ -8,7 +13,7 @@ function build(S, each) {
     for (const w of rest.trim().split(' ')) {
       const q = w.match(/^(\d)(\d)(\D+?)(?:\((\d\d)\))?$/), c = p.legalMoves().filter(m => { const t = S.moveText(p, m, -1), a = t.replace(/\(.*|打$/, ''); return a === Z[q[1] - 1] + K[q[2] - 1] + q[3] && (!q[4] || t.includes(`(${q[4]})`)); });
       if (c.length !== 1) throw new Error(`${name} の ${w}: 候補 ${c.length}（${ms.length + 1}手目）`);
-      const k = p.key(); (book[k] = book[k] || []); if (!book[k].includes(c[0])) book[k].push(c[0]); p.make(c[0]); ms.push(c[0]); if (each) each(name, w, ms, H);
+      const k = p.key(); (book[k] = book[k] || []); if (!book[k].includes(c[0])) book[k].push(c[0]); for (const w of plansOf(name, p.side)) { const q = book[k + '|' + w + p.side] = book[k + '|' + w + p.side] || []; if (!q.includes(c[0])) q.push(c[0]); } p.make(c[0]); ms.push(c[0]); if (each) each(name, w, ms, H);
     }
   }
   return book;

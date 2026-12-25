@@ -10,7 +10,7 @@ for (let g = 0; g < n; g++) {
   const show = [], seen = {}, me = (g + +(process.env.FIRST || 0)) % 2, ms = [], p = new S.Position(start); let res = '引分';
   const all = Object.keys(makePro.PLANS), plan = process.env.PLAN === undefined ? all[(g + +(process.env.FIRST || 0)) % all.length] : process.env.PLAN; for (let i = 0; i < 400; i++) {
     const bk = p.board.join(); seen[bk] = (seen[bk] || 0) + 1; const legal = p.legalMoves(); if (!legal.length) { res = p.side === me ? '負け' : '勝ち'; break; }
-    const b = opt.book && book[p.key()], m = p.side === me ? H.think(start, ms, { time: ht, mate: 12, plan }).move : b ? b[Math.random() * b.length | 0] : C ? C.think(start, ms, opt).move
+    const b = opt.book && book[p.key()], m = p.side === me ? H.think(start, ms, { time: ht, mate: 12, plan, book }).move : b ? b[Math.random() * b.length | 0] : C ? C.think(start, ms, opt).move
       : S.think(start, ms, ms.length < 4 && !opt.noise ? { depth: 2, noise: 15, time: 2000 } : opt).move;
     if (!legal.includes(m)) throw new Error('反則の手: ' + m);
     if (process.env.SHOW && i < 50) show.push((p.side === me ? '*' : '') + S.moveText(p, m, -1).replace(/\(.*/, '')); p.make(m); ms.push(m); const rep = S.repetition(start, ms); if (rep !== null) { res = rep === 'draw' ? '引分' : rep === me ? '負け' : '勝ち'; break; }
