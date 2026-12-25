@@ -15,14 +15,47 @@ function makePro(wasmBytes, netBytes, S) {
     for (let c = 0; c < 2; c++) for (let t = 0; t < 8; t++) io[81 + c * 8 + t] = p.hand[c][t]; io[97] = p.side; x.setup();
     for (const m of moves) { x.push(m); p.make(m); } return p;
   }
+  // 作戦: いまの局面で指せる組み立ての手（早い段のものから）
+  function planMoves(p, legal, name) {
+    const g = p.side, sq = n => { const s = (n % 10 - 1) * 9 + 9 - (n / 10 | 0); return g ? 80 - s : s; };
+    for (const row of makePro.PLANS[name]) {
+      const c = row.split(' ').map(w => { const [, a, k, b] = w.match(/(\d+)(.)(\d+)/), m = sq(+b) | sq(+a) << 7; return Math.abs(p.board[m >> 7]) === '歩香桂銀金角飛玉'.indexOf(k) + 1 && legal.includes(m) ? m : 0; }).filter(Boolean);
+      if (c.length) return c;
+    }
+    return [];
+  }
+  function offPlan(p, m, name) {
+    if (!/飛車/.test(name) || (m >> 7 & 127) > 80) return false;
+    const n = s => { if (p.side) s = 80 - s; return (9 - s % 9) * 10 + (s / 9 | 0) + 1; }, a = n(m >> 7 & 127), b = n(m & 127), k = Math.abs(p.board[m >> 7 & 127]); if (p.board[m & 127]) return false; // 駒を取る手は止めない
+    return k === S.HI ? b < 50 && b % 10 > 6 : k === 8 ? a < 50 && b > a && b > 39 : k === 4 ? a === 38 : k === 1 && a === 27;
+  }
   function think(sfen, moves, opt) {
+    if (opt.plan && moves.length < 70) { // ふつうの読みとくらべて損が小さいときだけ、作戦の手を選ぶ
+      const p = load(sfen, moves), all = p.legalMoves(), ok = m => S.repetition(sfen, moves.concat(m)) === null, o = { ...opt, plan: null, time: opt.time / 2 }, fine = (a, b, tol) => a.score - b.score <= (b.score < -260 ? 20 : tol); // 形勢が悪くなってきたら、作戦より良い手を優先する
+      if (!p.inCheck()) {
+        const c = moves.length < 56 ? planMoves(p, all, opt.plan).filter(ok) : [], a = think(sfen, moves, o); if (c.includes(a.move)) return { ...a, plan: true };
+        if (c.length) { const b = think(sfen, moves, { ...o, only: c }); if (fine(a, b, 110)) return { ...b, plan: true }; }
+        // 振り飛車で、飛車を元の側へ戻す・囲いを自分からくずす手は、同じくらい良い手があれば選ばない
+        const off = m => offPlan(p, m, opt.plan); if (!off(a.move)) return a;
+        const rest = all.filter(m => ok(m) && !off(m)); if (!rest.length) return a; const b = think(sfen, moves, { ...o, only: rest }); return fine(a, b, 80) ? b : a;
+      }
+    }
     const p = load(sfen, moves), all = p.legalMoves(); if (!all.length) return { move: 0, score: -S.MATE, depth: 0, nodes: 0, ms: 0 };
     // 歩・角・飛の「成らない」手と、反則負けになる千日手は候補から外す
     let root = all.filter(m => { const f = m >> 7 & 127; if (f > 80 || m >> 14) return true; const q = Math.abs(p.board[f]); return !((q === S.FU || q === S.KA || q === S.HI) && all.includes(m | 1 << 14)); });
+    if (opt.only) root = opt.only;
     const safe = root.filter(m => S.repetition(sfen, moves.concat(m)) !== p.side); if (safe.length) root = safe;
     io[128] = root.length; root.forEach((m, i) => io[129 + i] = m);
-    const t0 = performance.now(), move = x.go(opt.time || 1000, opt.depth || 60);
+    io[121] = opt.mate || 0; const t0 = performance.now(), move = x.go(opt.time || 1000, opt.depth || 60);
     return { move, score: io[2], depth: io[1], nodes: io[3], ms: performance.now() - t0 };
   }
   return { think, load, x, io };
 }
+// 作戦の組み立て（先手から見た「元の升 駒 行き先」。上の段から順に進める。後手は盤を回して使う）
+makePro.PLANS = {
+  '四間飛車': ['77歩76 67歩66 28飛68', '79銀78 59玉48 48玉38 38玉28 88角77', '39銀38', '69金58 17歩16 78銀67 97歩96', '47歩46 58金47 37歩36 67銀56'],
+  '三間飛車': ['77歩76 67歩66 28飛78', '79銀68 59玉48 48玉38 38玉28 88角77', '39銀38', '69金58 17歩16 68銀67 97歩96', '47歩46 58金47 37歩36 67銀56'],
+  '中飛車': ['57歩56 77歩76 28飛58', '59玉48 48玉38 38玉28 88角77 79銀68', '39銀38', '56歩55 17歩16 68銀57', '57銀56 69金78 97歩96'],
+  '棒銀': ['27歩26 26歩25 69金78', '39銀38 38銀27 77歩76', '27銀26 59玉68 88角77 79銀88', '26銀15 26銀35 17歩16 97歩96'],
+  '矢倉': ['77歩76 79銀68 57歩56', '68銀77 39銀48 69金78 67歩66', '49金58 59玉69 58金67 88角79', '27歩26 37歩36 79角68 69玉79 79玉88 26歩25']
+};

@@ -156,6 +156,7 @@ fieldset{border:0;padding:0;margin:0}legend{font-weight:600;padding:0 0 6px}
   <fieldset><legend>対戦相手</legend><div class="seg" id="sMode"></div></fieldset>
   <fieldset id="fsLevel"><legend>コンピューターの強さ</legend><div class="seg three" id="sLevel"></div><p class="note" id="nLevel"></p></fieldset>
   <fieldset id="fsSide"><legend>あなたの番</legend><div class="seg" id="sSide"></div></fieldset>
+  <fieldset id="fsPlan"><legend>ヒントの作戦</legend><div class="seg three" id="sPlan"></div><p class="note" id="nPlan"></p></fieldset>
   <fieldset><legend>駒の数（ハンデ）</legend><div class="seg three" id="sStart"></div><p class="note" id="nStart"></p></fieldset>
   <div class="row"><button class="b" type="button" id="bCancel">やめる</button><button class="b go" id="bStart">対局をはじめる</button></div>
 </form></dialog>
@@ -654,17 +655,50 @@ function makePro(wasmBytes, netBytes, S) {
     for (let c = 0; c < 2; c++) for (let t = 0; t < 8; t++) io[81 + c * 8 + t] = p.hand[c][t]; io[97] = p.side; x.setup();
     for (const m of moves) { x.push(m); p.make(m); } return p;
   }
+  // 作戦: いまの局面で指せる組み立ての手（早い段のものから）
+  function planMoves(p, legal, name) {
+    const g = p.side, sq = n => { const s = (n % 10 - 1) * 9 + 9 - (n / 10 | 0); return g ? 80 - s : s; };
+    for (const row of makePro.PLANS[name]) {
+      const c = row.split(' ').map(w => { const [, a, k, b] = w.match(/(\d+)(.)(\d+)/), m = sq(+b) | sq(+a) << 7; return Math.abs(p.board[m >> 7]) === '歩香桂銀金角飛玉'.indexOf(k) + 1 && legal.includes(m) ? m : 0; }).filter(Boolean);
+      if (c.length) return c;
+    }
+    return [];
+  }
+  function offPlan(p, m, name) {
+    if (!/飛車/.test(name) || (m >> 7 & 127) > 80) return false;
+    const n = s => { if (p.side) s = 80 - s; return (9 - s % 9) * 10 + (s / 9 | 0) + 1; }, a = n(m >> 7 & 127), b = n(m & 127), k = Math.abs(p.board[m >> 7 & 127]); if (p.board[m & 127]) return false; // 駒を取る手は止めない
+    return k === S.HI ? b < 50 && b % 10 > 6 : k === 8 ? a < 50 && b > a && b > 39 : k === 4 ? a === 38 : k === 1 && a === 27;
+  }
   function think(sfen, moves, opt) {
+    if (opt.plan && moves.length < 70) { // ふつうの読みとくらべて損が小さいときだけ、作戦の手を選ぶ
+      const p = load(sfen, moves), all = p.legalMoves(), ok = m => S.repetition(sfen, moves.concat(m)) === null, o = { ...opt, plan: null, time: opt.time / 2 }, fine = (a, b, tol) => a.score - b.score <= (b.score < -260 ? 20 : tol); // 形勢が悪くなってきたら、作戦より良い手を優先する
+      if (!p.inCheck()) {
+        const c = moves.length < 56 ? planMoves(p, all, opt.plan).filter(ok) : [], a = think(sfen, moves, o); if (c.includes(a.move)) return { ...a, plan: true };
+        if (c.length) { const b = think(sfen, moves, { ...o, only: c }); if (fine(a, b, 110)) return { ...b, plan: true }; }
+        // 振り飛車で、飛車を元の側へ戻す・囲いを自分からくずす手は、同じくらい良い手があれば選ばない
+        const off = m => offPlan(p, m, opt.plan); if (!off(a.move)) return a;
+        const rest = all.filter(m => ok(m) && !off(m)); if (!rest.length) return a; const b = think(sfen, moves, { ...o, only: rest }); return fine(a, b, 80) ? b : a;
+      }
+    }
     const p = load(sfen, moves), all = p.legalMoves(); if (!all.length) return { move: 0, score: -S.MATE, depth: 0, nodes: 0, ms: 0 };
     // 歩・角・飛の「成らない」手と、反則負けになる千日手は候補から外す
     let root = all.filter(m => { const f = m >> 7 & 127; if (f > 80 || m >> 14) return true; const q = Math.abs(p.board[f]); return !((q === S.FU || q === S.KA || q === S.HI) && all.includes(m | 1 << 14)); });
+    if (opt.only) root = opt.only;
     const safe = root.filter(m => S.repetition(sfen, moves.concat(m)) !== p.side); if (safe.length) root = safe;
     io[128] = root.length; root.forEach((m, i) => io[129 + i] = m);
-    const t0 = performance.now(), move = x.go(opt.time || 1000, opt.depth || 60);
+    io[121] = opt.mate || 0; const t0 = performance.now(), move = x.go(opt.time || 1000, opt.depth || 60);
     return { move, score: io[2], depth: io[1], nodes: io[3], ms: performance.now() - t0 };
   }
   return { think, load, x, io };
 }
+// 作戦の組み立て（先手から見た「元の升 駒 行き先」。上の段から順に進める。後手は盤を回して使う）
+makePro.PLANS = {
+  '四間飛車': ['77歩76 67歩66 28飛68', '79銀78 59玉48 48玉38 38玉28 88角77', '39銀38', '69金58 17歩16 78銀67 97歩96', '47歩46 58金47 37歩36 67銀56'],
+  '三間飛車': ['77歩76 67歩66 28飛78', '79銀68 59玉48 48玉38 38玉28 88角77', '39銀38', '69金58 17歩16 68銀67 97歩96', '47歩46 58金47 37歩36 67銀56'],
+  '中飛車': ['57歩56 77歩76 28飛58', '59玉48 48玉38 38玉28 88角77 79銀68', '39銀38', '56歩55 17歩16 68銀57', '57銀56 69金78 97歩96'],
+  '棒銀': ['27歩26 26歩25 69金78', '39銀38 38銀27 77歩76', '27銀26 59玉68 88角77 79銀88', '26銀15 26銀35 17歩16 97歩96'],
+  '矢倉': ['77歩76 79銀68 57歩56', '68銀77 39銀48 69金78 67歩66', '49金58 59玉69 58金67 88角79', '27歩26 37歩36 79角68 69玉79 79玉88 26歩25']
+};
 </script>
 <script>
 {
@@ -680,8 +714,12 @@ const LEVELS = [
 const STARTNOTE = { hirate: 'おたがい同じ駒で始めます。', kaku: '上手が角なしで始めます。', hisha: '上手が飛車なしで始めます。', ni: '上手が飛車と角なしで始めます。', yon: '上手が飛車・角・香車2枚なしで始めます。', roku: '上手が飛車・角・香車・桂馬なしで始めます。' };
 const calm = matchMedia('(prefers-reduced-motion:reduce)');
 
+// ヒントが目ざす組み立て（手順は src/pro/glue.js の PLANS）
+const PLANS = [
+  ['any', 'おまかせ', '5つの作戦から、対局ごとに1つ選びます。'], ['四間飛車', '四間飛車', '飛車を左から4筋目に振り、玉を右側で囲って戦います。'], ['三間飛車', '三間飛車', '飛車を左から3筋目に振り、玉を右側で囲って戦います。'],
+  ['中飛車', '中飛車', '飛車を真ん中に置いて、中央から攻めます。'], ['棒銀', '棒銀', '飛車の前に銀を進めて、まっすぐ攻めます。'], ['矢倉', '矢倉', '玉を左側で金と銀にしっかり囲ってから攻めます。'], ['', '作戦なし', '形を決めず、その場でいちばん良い手を選びます。']];
 let G = { start: 'hirate', moves: [], mode: 'cpu', level: 1, human: 0, result: null };
-let pos, legal = [], sel = null, view = null, flip = false, hint = null, thinking = 0, sound = true, waitPro = false, lock = false;
+let pos, legal = [], sel = null, view = null, flip = false, hint = null, thinking = 0, sound = true, waitPro = false, lock = false, hintPlan = false;
 
 // ---- 保存（このブラウザの中だけ） ----
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ G, flip, sound, lock })); } catch (e) {} };
@@ -777,7 +815,7 @@ function render() {
   else {
     const c = chk >= 0 ? '<b>王手</b>' : '';
     st.innerHTML = c + (cpuTurn() ? '<span class="dots">' + (LEVELS[G.level].opt.pro && !pro && !proBad && !proMiss ? '「プロ」を読み込み中' : 'コンピューターが考え中') + '</span>' : thinking && !lock ? '<span class="dots">良い手をさがしています</span>'
-      : `<span>${G.mode === 'cpu' ? 'あなたの番です' : sideName(pos.side) + 'の番です'}</span>` + (hint ? `<small>ヒント：${S.moveText(pos, hint, -1).replace(/\(.*/, '')}<br>緑の升を押すと指せます</small>` : thinking ? '<small class="dots">ヒント</small>' : ''));
+      : `<span>${G.mode === 'cpu' ? 'あなたの番です' : sideName(pos.side) + 'の番です'}</span>` + (hint ? `<small>ヒント：${S.moveText(pos, hint, -1).replace(/\(.*/, '')}${hintPlan ? '（' + G.plan + '）' : ''}<br>緑の升を押すと指せます</small>` : thinking ? '<small class="dots">ヒント</small>' : ''));
   }
   $('info').textContent = (G.mode === 'cpu' ? '強さ：' + LEVELS[G.level].name + (LEVELS[G.level].opt.pro && (proBad || proMiss) ? '（読み込めず代役）' : '') : 'ふたりで対局') + '　' + S.STARTS[G.start].name;
   $('bUndo').disabled = !G.moves.length || view !== null || (G.mode === 'cpu' && !G.moves.some((m, i) => (i + firstSide()) % 2 === G.human));
@@ -843,7 +881,7 @@ function play(m, dragged) {
   save(); next();
 }
 function next() { render(); if (cpuTurn()) ask(LEVELS[G.level].opt, m => play(m), 550); else if (lock) askHint(); }
-function askHint() { if (G.result || cpuTurn() || hint) return; const L = G.mode === 'cpu' ? LEVELS[G.level] : {}; ask({ time: L.hint || 1500, old: L.old || 1500, pro: true, exact: true }, m => { hint = m; render(); }, 300); render(); }
+function askHint() { if (G.result || cpuTurn() || hint) return; const L = G.mode === 'cpu' ? LEVELS[G.level] : {}; ask({ time: L.hint || 1500, old: L.old || 1500, pro: true, exact: true, mate: 12, plan: G.start === 'hirate' && G.plan || null }, (m, r) => { hint = m; hintPlan = !!(r && r.plan); render(); }, 300); render(); }
 
 // ---- 思考は裏側で動かす（画面が固まらないように） ----
 let worker = null, jobId = 0;
@@ -862,7 +900,7 @@ function loadPro() {
   if (pro || proBad) return Promise.resolve(pro);
   return proWait = proWait || new Promise(ok => {
     const s = document.createElement('script'), un = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
-    s.src = 'pro.js?v=4179eccf'; s.onerror = () => { proWait = null; proMiss = true; s.remove(); ok(null); };
+    s.src = 'pro.js?v=39d408bd'; s.onerror = () => { proWait = null; proMiss = true; s.remove(); ok(null); };
     s.onload = () => { try { pro = { wasm: un(SHOGI_PRO.wasm), net: un(SHOGI_PRO.net), book: SHOGI_PRO.book }; proMiss = false; } catch (e) { proWait = null; } s.remove(); ok(pro); };
     document.head.append(s);
   });
@@ -879,7 +917,7 @@ function run(opt, done, minMs, id, t0) {
   }
   if (G.moves.length < 4 && !opt.noise && !opt.exact && !opt.pro) opt = { depth: 2, noise: 15, time: 2000 }; // 出だしは毎回少し変える
   const msg = { id, sfen: sfen(), moves: G.moves.slice(), opt };
-  const fin = r => { if (id !== jobId) return; setTimeout(() => { if (id !== jobId) return; thinking = 0; done(r.move); }, Math.max(0, minMs - (Date.now() - t0))); };
+  const fin = r => { if (id !== jobId) return; setTimeout(() => { if (id !== jobId) return; thinking = 0; done(r.move, r); }, Math.max(0, minMs - (Date.now() - t0))); };
   const local = () => setTimeout(() => { if (id === jobId) fin(S.think(msg.sfen, msg.moves, opt.pro ? { time: opt.old || opt.time, careful: true } : opt)); }, 60);
   const w = getWorker();
   if (!w) return local();
@@ -1015,6 +1053,7 @@ const seg = (id, name, items, cur) => $(id).innerHTML = items.map(([v, t]) => `<
 function openNew() {
   seg('sMode', 'mode', [['cpu', 'コンピューター'], ['two', 'ふたりで']], G.mode);
   seg('sLevel', 'level', LEVELS.map((l, i) => [i, l.name]), G.level);
+  seg('sPlan', 'plan', PLANS, G.pick === undefined ? 'any' : G.pick);
   seg('sStart', 'start', Object.entries(S.STARTS).map(([k, v]) => [k, v.name]), G.start);
   seg('sSide', 'side', [[0, ''], [1, ''], ['r', 'おまかせ']], G.human);
   sync(); $('bCancel').hidden = !localStorage.getItem(KEY); $('dNew').showModal();
@@ -1022,6 +1061,7 @@ function openNew() {
 function sync() {
   const f = new FormData($('fNew')), cpu = f.get('mode') === 'cpu', st = f.get('start'), hi = st === 'hirate';
   $('fsLevel').hidden = $('fsSide').hidden = !cpu;
+  $('fsPlan').hidden = !hi; $('nPlan').textContent = PLANS.find(p => p[0] === f.get('plan'))[2];
   $('nLevel').textContent = LEVELS[f.get('level')].note;
   $('nStart').textContent = STARTNOTE[st];
   const s = $('sSide').querySelectorAll('span'); s[0].textContent = hi ? '先手\n先に指す' : '下手\n駒が多い'; s[1].textContent = hi ? '後手\n後に指す' : '上手\n駒が少ない';
@@ -1030,9 +1070,9 @@ $('fNew').onchange = sync;
 $('bNew').onclick = openNew;
 $('bCancel').onclick = () => $('dNew').close();
 $('fNew').onsubmit = () => {
-  const f = new FormData($('fNew')), sd = f.get('side');
+  const f = new FormData($('fNew')), sd = f.get('side'), pick = f.get('plan'), names = PLANS.map(p => p[0]).filter(p => p && p !== 'any');
   stopThink();
-  G = { start: f.get('start'), moves: [], mode: f.get('mode'), level: +f.get('level'), human: sd === 'r' ? Math.random() * 2 | 0 : +sd, result: null };
+  G = { start: f.get('start'), moves: [], mode: f.get('mode'), level: +f.get('level'), human: sd === 'r' ? Math.random() * 2 | 0 : +sd, result: null, pick, plan: pick === 'any' ? names[Math.random() * names.length | 0] : pick };
   flip = G.mode === 'cpu' && G.human === 1; view = null; rebuild(); save(); next();
 };
 

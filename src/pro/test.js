@@ -13,4 +13,14 @@ P.load('l6nl/5+P1gk/2np1S3/p1p4Pp/3P2Sp1/1PPb2P1P/P5GS1/R8/LN4bKL w RGgsn5p 1', 
 const c = P.think(H, [], { time: 1000 }); console.log('初手', S.moveText(new S.Position(H), c.move, -1), '点数', c.score, '深さ', c.depth, Math.round(c.nodes / c.ms), '千局面/秒');
 const e = s => { P.load(s, []); return P.x.evalnow(); };
 console.log('点数の例: 初形', e(H), ' 飛車落ちの下手', e('lnsgkgsnl/7b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1'), ' 二枚落ちの下手', e('lnsgkgsnl/9/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1'), ' 歩1枚多い', e('lnsgkgsnl/1r5b1/pppp1pppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b P 1'));
+// 詰み探し: 手数。0は詰みなし（歩を打って詰ますのは反則）
+const mt = s => { P.load(s, []); return P.x.mate(500) ? P.io[4] : 0; };
+ck('詰み 頭金', mt('4k4/9/4P4/9/9/9/9/9/4K4 b G 1'), 1); ck('詰み 香を打つ', mt('7nk/9/7+P1/9/9/9/9/9/4K4 b L 1'), 1); ck('打ち歩詰めは不可', mt('7nk/9/7+P1/9/9/9/9/9/4K4 b P 1'), 0); ck('詰みなし', mt('4k4/9/9/9/9/9/9/9/4K4 b G 1'), 0);
+{ // 実際の対局（ふつうの読みが見落とした詰み）を最後まで指し、相手がどう受けても詰むか
+  const g = [7860,2460,6699,3621,7215,655,8248,3105,9536,18488,8248,784,10053,2072,7602,2589,7989,267,6828,148,7344,2718,8891,526,7601,4266,9665,2331,6957,1429,6441,1281,9794,396,9923,3105,5538,3234,8994,1945,4422,10539,8522,920,9536,3113,8635,4782,7214,11160,8376,3750,10528,3104,5926,2597,7225,3492,10546,4653,10559,3879,6311,22198,8118,10559,9279,10541,6957,10550,8118,21174,8246,45,6957,21692,7612,10651,10532,3492,5796,16567,10530,3234,10654,2718,5022,7097,4635,7351,10789,7113,10515,9416,10687,10626,10781,285,4893,4144,11154,22584,18826,10803,9031,7214,10663,5935,18716,10499,3474,10763,1291,1547,2313,6079,1170,8103,10815,5022,10884,1798,21140];
+  P.load(H, g); ck('詰み 実戦の9手詰', P.x.mate(500) > 0 && P.io[4] === 9, true);
+  for (let q = 0; q < 20; q++) { const l = g.slice(), p = new S.Position(H); l.forEach(m => p.make(m)); let i = 0; for (; i < 60; i++) { const L = p.legalMoves(); if (!L.length) break; let m; if (i % 2) m = L[Math.random() * L.length | 0]; else { P.load(H, l); m = P.x.mate(500); if (!L.includes(m)) { i = 99; break; } } p.make(m); l.push(m); } if (i > 59 || p.side === (g.length & 1)) { ck('詰みの手順', i, '詰み'); break; } }
+}
+// 作戦: どの作戦も、先手・後手の最初の手から組み立てに入れる
+for (const n in makePro.PLANS) for (const h of [[], [7860]]) { const p = P.load(H, h), x = P.think(H, h, { time: 400, plan: n }); ck('作戦 ' + n + (h.length ? ' 後手 ' : ' 先手 ') + S.moveText(p, x.move, -1), !!x.plan && p.legalMoves().includes(x.move), true); }
 console.log(bad ? bad + '件 不合格' : 'すべて合格'); process.exit(bad ? 1 : 0);

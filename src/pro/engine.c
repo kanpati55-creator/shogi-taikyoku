@@ -38,6 +38,7 @@ typedef struct {
   u16 pv; int nodes, stop, rootDepth; double t0, hard;
   int lmr[64][64]; u16 rootm[600]; int rootn;
   int io[1024]; u64 rsd;
+  struct { u64 key; uint32_t pn, dn; u16 mv, len; } mt[1 << 17]; int mn, mstop; double mend; // 詰み探し用
 } Big;
 #ifdef __wasm__
 #define G ((Big *)0x180000)
@@ -97,6 +98,24 @@ static void update(St *s, int p, int ply) {
     n->done[p] = 1;
   }
 }
+// 大差になると学んだ点数は頭打ちになり、どの手も同じに見える。そこで「相手の玉にどれだけ迫ったか」を足して、寄せの手を選べるようにする
+#ifndef FKING
+#define FKING 250
+#endif
+#ifndef FFROM
+#define FFROM 700
+#endif
+static int finish(void) {
+  static const i8 near[16] = {0, 6, 8, 10, 16, 18, 14, 14, 0, 18, 17, 17, 17, 0, 24, 26}; static const u8 hnd[8] = {0, 2, 5, 6, 12, 14, 10, 12};
+  int kp[2] = {0, 0};
+  for (int s = 0; s < 81; s++) {
+    int p = G->B[G->I144[s]]; if (!p) continue; int c = p < 0, t = c ? -p : p; if (t == OU) continue;
+    int k = G->S81[G->king[c ^ 1]], dr = iabs(k / 9 - s / 9), dc = iabs(k % 9 - s % 9), d = dr > dc ? dr : dc; if (d <= 3) kp[c] += near[t] * (4 - d) / 2;
+  }
+  for (int c = 0; c < 2; c++) { for (int t = 1; t < 8; t++) { kp[c] += hnd[t] * min(G->hand[c][t], 2); }
+    for (int d = 0; d < 8; d++) { int q = G->king[c ^ 1] + DI[d], b = G->B[q]; if (b == WALL || (b && (b < 0) == (c ^ 1)) || attacked(q, c)) kp[c] += 9; } } // 逃げ道のせまさ
+  int e = (kp[0] - kp[1]) * FKING / 40; return G->side ? -e : e;
+}
 static int evaluate(int ply) { // 手番側から見た点数（歩1枚がおよそ100）
   St *s = G->st + ply; if (!s->done[0]) update(s, 0, ply); if (!s->done[1]) update(s, 1, ply);
   i16 h[2 * NH] __attribute__((aligned(16)));
@@ -108,7 +127,7 @@ static int evaluate(int ply) { // 手番側から見た点数（歩1枚がおよ
   }
   for (int k = 0; k < 2 * NL1; k++) { float x = q[k]; if (x == 0) continue; const float *restrict w = G->w2t[k]; for (int i = 0; i < NL2; i++) z[i] += w[i] * x; }
   float o = G->net.b3; for (int i = 0; i < NL2; i++) { float x = z[i] < 0 ? 0 : z[i] > 1 ? 1 : z[i]; o += x * G->net.w3[i]; }
-  int v = (int)(o * 600); return v > 9000 ? 9000 : v < -9000 ? -9000 : v;
+  int v = (int)(o * 600), a = iabs(v); if (a > FFROM) v += finish() * min(a - FFROM, 500) / 500; return v > 9000 ? 9000 : v < -9000 ? -9000 : v;
 }
 
 // ---- 指す・戻す ----
@@ -219,11 +238,13 @@ static void tt_store(u64 key, int mv, int sc, int ev, int d, int b, int ply) {
   r->key = k; r->mv = mv; r->sc = sc; r->ev = ev; r->d = d; r->b = b | G->age << 2;
 }
 static int tick(void) { if ((++G->nodes & 1023) == 0 && now() > G->hard) G->stop = 1; return G->stop; }
-#define WORSE 12000 // 同じ盤面に、持ち駒だけ損して戻った局面の点数（損して先送りするだけの手順を防ぐ）
+#ifndef WORSE
+#define WORSE 300 // 同じ盤面に、持ち駒だけ損して戻ったときに引く点数（損して先送りするだけの手順を防ぐ）
+#endif
 static int rep(int ply, int *out) { // 同じ局面の繰り返し。連続王手は王手側の負け
   int g = G->gp + ply; u64 k = G->st[ply].key, bk = G->st[ply].bkey;
   for (int i = g - 4; i >= 0 && i >= g - 60; i -= 2) if (G->gb[i] == bk) {
-    if (G->gk[i] != k) { uint32_t a = G->gh[g], b = G->gh[i]; int up = a > b && !((a - b) & HGAP), dn = b > a && !((b - a) & HGAP); if (!up && !dn) continue; *out = (up ? 1 : -1) * (G->side ? -1 : 1) * (WORSE - ply); return 1; } int mine = 1, th = 1; for (int j = i + 1; j <= g; j++) if (!G->gc[j]) { if ((g - j) & 1) th = 0; else mine = 0; }
+    if (G->gk[i] != k) { uint32_t a = G->gh[g], b = G->gh[i]; int up = a > b && !((a - b) & HGAP), dn = b > a && !((b - a) & HGAP); if (!up && !dn) continue; *out = evaluate(ply) + (up ? 1 : -1) * (G->side ? -1 : 1) * WORSE; return 1; } int mine = 1, th = 1; for (int j = i + 1; j <= g; j++) if (!G->gc[j]) { if ((g - j) & 1) th = 0; else mine = 0; }
     *out = mine ? MATE - ply - 200 : th ? -MATE + ply + 200 : 0; return 1; }
   return 0;
 }
@@ -354,7 +375,52 @@ API(push) void push(int m) { do_move(m, 0); St *a = G->st, *b = a + 1; a->key = 
 API(clear) void clear_all(void) { for (int i = 0; i < TTN; i++) for (int j = 0; j < 4; j++) G->tt[i][j].b = 0; for (int i = 0; i < 2 * 89 * 81; i++) (&G->hist[0][0][0])[i] = 0; for (int i = 0; i < 32 * 81 * 32 * 81; i++) (&G->cont[0][0])[i] = 0; for (int i = 0; i < 32 * 81; i++) G->counter[i] = 0; }
 API(evalnow) int eval_now(void) { G->st[0].done[0] = G->st[0].done[1] = 0; return evaluate(0); }
 // io[128]=候補の数, io[129..]=候補（最初の一手をこれに絞る）。戻り値は選んだ手。io[1]=深さ io[2]=点数 io[3]=読んだ局面数
+// ---- 詰み探し（王手の連続だけを読む。証明数・反証数を使う df-pn） ----
+#define MINF 100000000u
+#define MCH 200
+static inline int mfind(u64 k) { int i = (int)(k >> 7) & ((1 << 17) - 2); return G->mt[i].key == k ? i : G->mt[i + 1].key == k ? i + 1 : -1; }
+static void mstore(u64 k, uint32_t pn, uint32_t dn, int mv, int len) {
+  int i = mfind(k); if (i < 0) { i = (int)(k >> 7) & ((1 << 17) - 2); if ((G->mt[i].pn == 0 && G->mt[i].key) || (G->mt[i + 1].pn && min(G->mt[i + 1].pn, G->mt[i + 1].dn) < min(G->mt[i].pn, G->mt[i].dn))) i++; }
+  G->mt[i].key = k; G->mt[i].pn = pn; G->mt[i].dn = dn; G->mt[i].mv = mv; G->mt[i].len = len;
+}
+static inline int lined(int a, int b) { int r = a / 9 - b / 9, c = a % 9 - b % 9; return !r || !c || r == c || r == -c || (iabs(c) == 1 && iabs(r) == 2); }
+static void mate_(int ply, int or, uint32_t pt, uint32_t dt, uint32_t *rp, uint32_t *rd) {
+  u16 l[600], mv[MCH]; u64 ck[MCH]; u8 bad[MCH]; int sd = G->side, c = in_check(sd), n = c ? gen_evasions(l, c) : gen(l, 3, 0), k = 0, ek = G->S81[G->king[sd ^ 1]]; u64 me = G->st[ply].key;
+  if (!(++G->mn & 127) && now() > G->mend) G->mstop = 1;
+  for (int i = 0; i < n && k < MCH; i++) {
+    int m = l[i], fr = m >> 7 & 127; if (or && !lined(m & 127, ek) && (fr > 80 || !lined(fr, ek))) continue;
+    do_move(m, ply); if (!in_check(sd) && (!or || in_check(sd ^ 1)) && !(or && fr == 81 + FU && !has_evasion(ply + 1))) {
+      mv[k] = m; ck[k] = G->st[ply + 1].key; bad[k] = 0; for (int j = ply - 3; j >= 0; j -= 2) if (G->st[j].key == ck[k]) bad[k] = 1; k++; }
+    undo_move(ply);
+  }
+  if (!k) { *rp = or ? MINF : 0; *rd = or ? 0 : MINF; mstore(me, *rp, *rd, 0, 0); return; }
+  if (ply > MAXPLY - 8) { *rp = MINF; *rd = 0; return; }
+  for (;;) {
+    uint32_t sum = 0, b1 = MINF + 1, b2 = MINF + 1, bo = 0; int bi = 0, len = or ? 9999 : 0, bm = 0, all = 1;
+    for (int i = 0; i < k; i++) {
+      uint32_t p = 1, d = 1; int L = 0; if (bad[i]) p = MINF, d = 0; else { int h = mfind(ck[i]); if (h >= 0) p = G->mt[h].pn, d = G->mt[h].dn, L = G->mt[h].len; }
+      uint32_t a = or ? p : d, o = or ? d : p; sum = sum + o > MINF ? MINF : sum + o; if (p == 0) { if (or ? L + 1 < len : L + 1 > len) len = L + 1, bm = mv[i]; }
+      if (a < b1 || (a == b1 && o < bo)) b2 = b1, b1 = a, bi = i, bo = o; else if (a < b2) b2 = a;
+    }
+    uint32_t pn = or ? b1 : sum, dn = or ? sum : b1; if (or && pn == 0) dn = MINF; if (!or && dn == 0) pn = MINF; if (!or && pn == 0) dn = MINF;
+    if (pn >= pt || dn >= dt || !pn || !dn || G->mstop) { mstore(me, pn, dn, pn ? mv[bi] : bm, pn ? 0 : len); *rp = pn; *rd = dn; return; }
+    uint32_t x, y, lim = b2 + b2 / 4 + 1; if (or) x = pt < lim ? pt : lim, y = dt - dn + bo; else y = dt < lim ? dt : lim, x = pt - pn + bo;
+    do_move(mv[bi], ply); uint32_t p, d; mate_(ply + 1, !or, x, y, &p, &d); undo_move(ply); if (p == MINF && d == 0 && ply + 1 > MAXPLY - 8) bad[bi] = 1;
+  }
+}
+// 詰みがあれば最初の一手を返す。io[4]=手数 io[5]=読んだ数
+API(mate) int mate(double ms) {
+  uint32_t p, d; G->mn = G->mstop = 0; G->mend = now() + ms; mate_(0, 1, MINF, MINF, &p, &d); G->io[4] = 0; G->io[5] = G->mn; if (p) return 0;
+  int h = mfind(G->st[0].key); if (h < 0) return 0; G->io[4] = G->mt[h].len; return G->mt[h].mv;
+}
+static int go_(double ms, int maxd);
+// 詰み探しに少し時間を使い、残りでふつうに読む。短い詰みが見つかればそれを指す
 API(go) int go(double ms, int maxd) {
+  int mm = 0, ml = 0, mn = 0, t = G->io[121]; if (t) { double a = now(); mm = mate(ms * t / 100); ml = G->io[4]; mn = G->mn; int ok = 0; for (int i = 0; i < G->io[128]; i++) ok |= G->io[129 + i] == mm; if (!ok) mm = 0; ms -= now() - a; if (mm && ml > 5) ms *= .3; }
+  if (mm && ml <= 5) { G->io[1] = ml; G->io[2] = MATE - ml; G->io[3] = mn; return mm; }
+  int m = go_(ms, maxd); if (mm && G->io[2] < MATE - ml) { m = mm; G->io[1] = ml; G->io[2] = MATE - ml; } G->io[3] += mn; return m;
+}
+static int go_(double ms, int maxd) {
   G->t0 = now(); G->hard = G->t0 + ms; G->stop = 0; G->nodes = 0; G->age = (G->age + 1) & 31; G->st[0].done[0] = G->st[0].done[1] = 0; G->st[0].ev = 32000;
   int rn = G->rootn = G->io[128]; for (int i = 0; i < rn; i++) G->rootm[i] = G->io[129 + i]; for (int i = 0; i < MAXPLY + 8; i++) G->killer[i][0] = G->killer[i][1] = 0;
   int best = G->rootm[0], score = 0, done = 0, stable = 0; TE *e = tt_probe(G->st[0].key); if (e) for (int i = 0; i < rn; i++) if (G->rootm[i] == e->mv) best = e->mv;
