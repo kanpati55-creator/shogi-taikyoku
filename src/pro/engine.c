@@ -20,7 +20,7 @@ enum { FU = 1, KY, KE, GI, KI, KA, HI, OU, TO, NY, NK, NG, X13, UM, RY, WALL = 9
 #define TTN (1 << 18)
 #define IX(s) (((s) / 9 + 2) * 11 + (s) % 9 + 1)
 
-typedef struct { u64 key; u16 move; i8 cap, chk; u8 pc, to; u8 ns, na; i8 dirty[2], done[2]; u16 sub[2][2], add[2][2]; int ev; i16 acc[2][NH] __attribute__((aligned(16))); } St;
+typedef struct { u64 key, bkey; u16 move; i8 cap, chk; u8 pc, to; u8 ns, na; i8 dirty[2], done[2]; u16 sub[2][2], add[2][2]; int ev; i16 acc[2][NH] __attribute__((aligned(16))); } St;
 typedef struct { uint32_t key; u16 mv; i16 sc, ev; u8 d, b; } TE;
 typedef struct {
   i8 ft[NB * NP][NH]; i16 bF[NH], w1[NL1][2 * NH]; float b1[NL1], w2[NL2][2 * NL1], b2[NL2], w3[NL2], b3; // 学んだ重み（ファイルと同じ並び）
@@ -31,7 +31,7 @@ typedef struct {
   u8 S81[144], I144[81];
   float w2t[2 * NL1][NL2];
   u64 zb[32][144], zh[2][8][20], zs;
-  u64 gk[1200]; i8 gc[1200]; int gp; // 対局開始からの局面の指紋と王手の有無
+  u64 gk[1200], gb[1200]; uint32_t gh[1200]; i8 gc[1200]; int gp; // 対局開始からの局面の指紋と王手の有無
   St st[MAXPLY + 8] __attribute__((aligned(16)));
   TE tt[TTN][4]; int age;
   i16 hist[2][89][81], cont[32 * 81][32 * 81]; u16 killer[MAXPLY + 8][2], counter[32 * 81];
@@ -69,6 +69,11 @@ static int attacked(int sq, int by) { // by 側の駒が利いているか
 static inline int in_check(int sd) { return attacked(G->king[sd], sd ^ 1); }
 
 // ---- 局面の点数 ----
+// 先手の持ち駒を1つの数に詰める。引き算だけで「全種類で同じか多い」を判定できる
+static const u8 HSH[8] = {0, 0, 6, 10, 14, 18, 22, 25};
+#define HGAP ((1u << 5) | (1u << 9) | (1u << 13) | (1u << 17) | (1u << 21) | (1u << 24) | (1u << 27) | (1u << 31))
+static inline uint32_t hpack(void) { uint32_t h = 0; for (int t = 1; t < 8; t++) h |= (uint32_t)G->hand[0][t] << HSH[t]; return h; }
+static inline void remember(int g, const St *s, int chk) { G->gk[g] = s->key; G->gb[g] = s->bkey; G->gh[g] = hpack(); G->gc[g] = chk != 0; }
 static inline int rel0(int s81, int persp) { return persp ? 80 - s81 : s81; }
 static inline int rel(int s81, int persp) { int s = rel0(s81, persp); return G->mirr[persp] ? mir(s) : s; } // 自玉が右半分なら左右を裏返す
 static inline void setmir(int sd) { G->mirr[sd] = rel0(G->S81[G->king[sd]], sd) % 9 > 4; }
@@ -109,15 +114,15 @@ static int evaluate(int ply) { // 手番側から見た点数（歩1枚がおよ
 // ---- 指す・戻す ----
 static void put(int i, int p) { G->B[i] = p; }
 static void do_move(int m, int ply) { // st[ply] → st[ply+1]
-  St *o = G->st + ply, *n = o + 1; int sd = G->side, to = m & 127, fr = m >> 7 & 127, ti = G->I144[to]; u64 k = o->key ^ G->zs;
+  St *o = G->st + ply, *n = o + 1; int sd = G->side, to = m & 127, fr = m >> 7 & 127, ti = G->I144[to]; u64 k = o->key ^ G->zs, hk = 0;
   n->move = m; n->cap = 0; n->dirty[0] = n->dirty[1] = n->done[0] = n->done[1] = 0; n->ns = 1; n->to = to; n->ev = 32000;
   if (fr > 81) {
-    int t = fr - 81, c = G->hand[sd][t]--; k ^= G->zh[sd][t][c]; int p = sd ? -t : t; put(ti, p); k ^= G->zb[pcix(p)][ti]; n->pc = pcix(p);
+    int t = fr - 81, c = G->hand[sd][t]--; hk = G->zh[sd][t][c]; k ^= hk; int p = sd ? -t : t; put(ti, p); k ^= G->zb[pcix(p)][ti]; n->pc = pcix(p);
     for (int q = 0; q < 2; q++) { n->sub[q][0] = FHAND(sd ^ q, t, c); n->add[q][0] = FB(sd ^ q, t, rel(to, q)); }
   } else {
     int fi = G->I144[fr], p = G->B[fi], cp = G->B[ti], t = iabs(p), np = m >> 14 ? (sd ? p - 8 : p + 8) : p, nt = iabs(np);
     if (cp) {
-      int ct = iabs(cp), r = ct > 8 ? ct - 8 : ct, c = ++G->hand[sd][r]; n->cap = cp; n->ns = 2; k ^= G->zb[pcix(cp)][ti] ^ G->zh[sd][r][c];
+      int ct = iabs(cp), r = ct > 8 ? ct - 8 : ct, c = ++G->hand[sd][r]; n->cap = cp; n->ns = 2; hk = G->zh[sd][r][c]; k ^= G->zb[pcix(cp)][ti] ^ hk;
       for (int q = 0; q < 2; q++) { n->sub[q][1] = FB(sd ^ 1 ^ q, ct, rel(to, q)); n->add[q][1] = FHAND(sd ^ q, r, c); }
     }
     put(fi, 0); put(ti, np); k ^= G->zb[pcix(p)][fi] ^ G->zb[pcix(np)][ti]; n->pc = pcix(np);
@@ -127,7 +132,7 @@ static void do_move(int m, int ply) { // st[ply] → st[ply+1]
       n->sub[sd ^ 1][0] = F_KOPP + rel(fr, sd ^ 1); n->add[sd ^ 1][0] = F_KOPP + rel(to, sd ^ 1);
     } else for (int q = 0; q < 2; q++) { n->sub[q][0] = FB(sd ^ q, t, rel(fr, q)); n->add[q][0] = FB(sd ^ q, nt, rel(to, q)); }
   }
-  n->key = k; G->side ^= 1;
+  n->key = k; n->bkey = o->bkey ^ (k ^ o->key ^ hk); G->side ^= 1;
 }
 static void undo_move(int ply) { // st[ply+1] を取り消す
   St *n = G->st + ply + 1; int m = n->move, sd = G->side ^= 1, to = m & 127, fr = m >> 7 & 127, ti = G->I144[to];
@@ -136,7 +141,7 @@ static void undo_move(int ply) { // st[ply+1] を取り消す
   put(fi, p); put(ti, n->cap); if (n->cap) { int c = iabs(n->cap); G->hand[sd][c > 8 ? c - 8 : c]--; }
   if (p == OU || p == -OU) G->king[sd] = fi, setmir(sd);
 }
-static void do_null(int ply) { St *o = G->st + ply, *n = o + 1; n->key = o->key ^ G->zs; n->move = 0; n->cap = 0; n->pc = 0; n->to = 0; n->ev = 32000; G->side ^= 1;
+static void do_null(int ply) { St *o = G->st + ply, *n = o + 1; n->key = o->key ^ G->zs; n->bkey = o->bkey ^ G->zs; n->move = 0; n->cap = 0; n->pc = 0; n->to = 0; n->ev = 32000; G->side ^= 1;
   for (int p = 0; p < 2; p++) { if (!o->done[p]) update(o, p, ply); n->done[p] = 1; n->dirty[p] = 0; for (int j = 0; j < NH; j++) n->acc[p][j] = o->acc[p][j]; } }
 
 // ---- 手を作る ---- mode: 1=取る手と大きな成り 2=静かな手 3=全部。tgt があれば玉以外はその升だけ
@@ -214,9 +219,11 @@ static void tt_store(u64 key, int mv, int sc, int ev, int d, int b, int ply) {
   r->key = k; r->mv = mv; r->sc = sc; r->ev = ev; r->d = d; r->b = b | G->age << 2;
 }
 static int tick(void) { if ((++G->nodes & 1023) == 0 && now() > G->hard) G->stop = 1; return G->stop; }
+#define WORSE 12000 // 同じ盤面に、持ち駒だけ損して戻った局面の点数（損して先送りするだけの手順を防ぐ）
 static int rep(int ply, int *out) { // 同じ局面の繰り返し。連続王手は王手側の負け
-  int g = G->gp + ply; u64 k = G->st[ply].key;
-  for (int i = g - 4; i >= 0 && i >= g - 60; i -= 2) if (G->gk[i] == k) { int mine = 1, th = 1; for (int j = i + 1; j <= g; j++) if (!G->gc[j]) { if ((g - j) & 1) th = 0; else mine = 0; }
+  int g = G->gp + ply; u64 k = G->st[ply].key, bk = G->st[ply].bkey;
+  for (int i = g - 4; i >= 0 && i >= g - 60; i -= 2) if (G->gb[i] == bk) {
+    if (G->gk[i] != k) { uint32_t a = G->gh[g], b = G->gh[i]; int up = a > b && !((a - b) & HGAP), dn = b > a && !((b - a) & HGAP); if (!up && !dn) continue; *out = (up ? 1 : -1) * (G->side ? -1 : 1) * (WORSE - ply); return 1; } int mine = 1, th = 1; for (int j = i + 1; j <= g; j++) if (!G->gc[j]) { if ((g - j) & 1) th = 0; else mine = 0; }
     *out = mine ? MATE - ply - 200 : th ? -MATE + ply + 200 : 0; return 1; }
   return 0;
 }
@@ -235,7 +242,7 @@ static inline int capscore(int m) { int fr = m >> 7 & 127; return VAL[iabs(G->B[
 static inline int is_quiet(int m) { int fr = m >> 7 & 127; if (fr > 81) return 1; if (G->B[G->I144[m & 127]]) return 0; if (!(m >> 14)) return 1; int p = iabs(G->B[G->I144[fr]]); return !(p == FU || p >= KA); }
 
 static int qsearch(int al, int be, int ply, int qd) {
-  if (tick()) return 0; int g = G->gp + ply; St *s = G->st + ply; int sd = G->side, chk = in_check(sd), r; G->gk[g] = s->key; G->gc[g] = chk != 0;
+  if (tick()) return 0; int g = G->gp + ply; St *s = G->st + ply; int sd = G->side, chk = in_check(sd), r; remember(g, s, chk);
   if (rep(ply, &r)) return r; if (ply >= MAXPLY - 2) return chk ? 0 : evaluate(ply);
   TE *e = tt_probe(s->key); int ttm = 0; if (e) { ttm = e->mv; int v = e->sc; if (v > MATE - 500) v -= ply; else if (v < -MATE + 500) v += ply; int b = e->b & 3; if (be - al == 1 && (b == 3 || (b == 1 ? v >= be : v <= al))) return v; }
   int best = -MATE + ply, stand = -MATE; u16 l[600]; int sc[600], n, bm = 0, a0 = al;
@@ -258,7 +265,7 @@ static int qsearch(int al, int be, int ply, int qd) {
 static int search(int al, int be, int d, int ply, int cut, int skip) {
   if (d <= 0) return qsearch(al, be, ply, 0);
   if (tick()) return 0; int g = G->gp + ply, sd = G->side, pv = be - al > 1, r; St *s = G->st + ply;
-  int chk = in_check(sd); G->gk[g] = s->key; G->gc[g] = chk != 0;
+  int chk = in_check(sd); remember(g, s, chk);
   if (ply) { if (!skip && rep(ply, &r)) return r; if (ply >= MAXPLY - 2) return chk ? 0 : evaluate(ply); al = max(al, -MATE + ply); be = min(be, MATE - ply - 1); if (al >= be) return al; }
   TE *e = skip ? 0 : tt_probe(s->key); int ttm = e ? e->mv : 0, tsc = 0, tb = 0, td = 0;
   if (e) { tsc = e->sc; tb = e->b & 3; td = e->d; if (tsc > MATE - 500) tsc -= ply; else if (tsc < -MATE + 500) tsc += ply; if (!pv && td >= d && (tb == 3 || (tb == 1 ? tsc >= be : tsc <= al))) return tsc; }
@@ -272,7 +279,7 @@ static int search(int al, int be, int d, int ply, int cut, int skip) {
       if (d <= 3 && e2 + 280 * d + 150 <= al) { int v = qsearch(al, al + 1, ply, 0); if (v <= al) return v; }
       if (d >= 3 && e2 >= be && ev >= be - 20 * d && ply && s->move) {
         int R = 3 + d / 4 + min((e2 - be) / 220, 3); do_null(ply); int v = -search(-be, -be + 1, d - R, ply + 1, !cut, 0); G->side ^= 1; if (G->stop) return 0;
-        G->gk[g] = s->key; G->gc[g] = 0; if (v >= be) { if (v > MATE - 500) v = be; if (d < 12) return v; int w = search(be - 1, be, d - R, ply, 0, 1 << 15); if (w >= be) return v; }
+        remember(g, s, 0); if (v >= be) { if (v > MATE - 500) v = be; if (d < 12) return v; int w = search(be - 1, be, d - R, ply, 0, 1 << 15); if (w >= be) return v; }
       }
     }
   } else s->ev = 32000;
@@ -295,7 +302,7 @@ static int search(int al, int be, int d, int ply, int cut, int skip) {
     }
     int quiet = is_quiet(m), hs = quiet ? hscore(m, ply) : 0, ext = 0, nd = d - 1;
     // 良い手がほかに1つしかない局面は深く読む
-    if (ply && m == ttm && !skip && d >= 7 && tb != 2 && td >= d - 3 && iabs(tsc) < MATE - 500 && ply < G->rootDepth * 2) { int sb = tsc - 2 * d, v = search(sb - 1, sb, (d - 1) / 2, ply, cut, m); G->gk[g] = s->key; G->gc[g] = chk != 0; if (G->stop) return 0; if (v < sb) ext = 1; else if (sb >= be) return sb; }
+    if (ply && m == ttm && !skip && d >= 7 && tb != 2 && td >= d - 3 && iabs(tsc) < MATE - 500 && ply < G->rootDepth * 2) { int sb = tsc - 2 * d, v = search(sb - 1, sb, (d - 1) / 2, ply, cut, m); remember(g, s, chk); if (G->stop) return 0; if (v < sb) ext = 1; else if (sb >= be) return sb; }
     int lr = G->lmr[min(d, 63)][min(cnt + 1, 63)];
     if (ply && best > -MATE + 500 && !chk) { // 見込みのうすい手を省く
       int ld = max(nd - lr / 1024, 0);
@@ -341,9 +348,9 @@ API(setup) void setup(void) { // io[0..80]=盤, io[81..96]=持ち駒, io[97]=手
   for (int c = 0; c < 2; c++) for (int t = 0; t < 8; t++) G->hand[c][t] = G->io[81 + c * 8 + t]; G->side = G->io[97]; setmir(0); setmir(1);
   u64 k = G->side ? G->zs : 0; for (int s = 0; s < 81; s++) { int p = G->io[s]; if (p) k ^= G->zb[pcix(p)][IX(s)]; }
   for (int c = 0; c < 2; c++) for (int t = 1; t < 8; t++) for (int n = 1; n <= G->hand[c][t]; n++) k ^= G->zh[c][t][n];
-  St *s = G->st; s->key = k; s->done[0] = s->done[1] = 0; s->pc = 0; s->to = 0; s->move = 1; s->ev = 32000; G->gp = 0; G->gk[0] = k; G->gc[0] = in_check(G->side) != 0;
+  St *s = G->st; s->key = k; { u64 h = 0; for (int c = 0; c < 2; c++) for (int t = 1; t < 8; t++) for (int n = 1; n <= G->hand[c][t]; n++) h ^= G->zh[c][t][n]; s->bkey = k ^ h; } s->done[0] = s->done[1] = 0; s->pc = 0; s->to = 0; s->move = 1; s->ev = 32000; G->gp = 0; remember(0, s, in_check(G->side));
 }
-API(push) void push(int m) { do_move(m, 0); St *a = G->st, *b = a + 1; a->key = b->key; a->done[0] = a->done[1] = 0; a->pc = b->pc; a->to = b->to; a->ev = 32000; if (G->gp < 1050) G->gp++; G->gk[G->gp] = a->key; G->gc[G->gp] = in_check(G->side) != 0; }
+API(push) void push(int m) { do_move(m, 0); St *a = G->st, *b = a + 1; a->key = b->key; a->bkey = b->bkey; a->done[0] = a->done[1] = 0; a->pc = b->pc; a->to = b->to; a->ev = 32000; if (G->gp < 1050) G->gp++; remember(G->gp, a, in_check(G->side)); }
 API(clear) void clear_all(void) { for (int i = 0; i < TTN; i++) for (int j = 0; j < 4; j++) G->tt[i][j].b = 0; for (int i = 0; i < 2 * 89 * 81; i++) (&G->hist[0][0][0])[i] = 0; for (int i = 0; i < 32 * 81 * 32 * 81; i++) (&G->cont[0][0])[i] = 0; for (int i = 0; i < 32 * 81; i++) G->counter[i] = 0; }
 API(evalnow) int eval_now(void) { G->st[0].done[0] = G->st[0].done[1] = 0; return evaluate(0); }
 // io[128]=候補の数, io[129..]=候補（最初の一手をこれに絞る）。戻り値は選んだ手。io[1]=深さ io[2]=点数 io[3]=読んだ局面数

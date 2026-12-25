@@ -171,7 +171,7 @@ const LEVELS = [
   { name: 'ふつう', note: 'ただで取れる駒は見のがしません。', opt: { depth: 3, noise: 35, time: 3000 } },
   { name: 'つよい', note: '数手先まで読みます。', opt: { depth: 4, time: 2000 }, old: 2500 },
   { name: '本気', note: '毎回3秒ほど考えて、読めるだけ読みます。', opt: { time: 3000 }, hint: 2000, old: 6000 },
-  { name: 'プロ', note: '定跡を使い、玉を囲って戦います。毎回3秒ほど考えます。とても強いです。', opt: { time: 3000, pro: true, book: true }, hint: 5000, old: 6000 }];
+  { name: 'プロ', note: '定跡を使い、玉を囲って戦います。毎回1秒ほど考えます。「本気」よりずっと強いです。', opt: { time: 1000, pro: true, book: true }, hint: 5000, old: 6000 }];
 const STARTNOTE = { hirate: 'おたがい同じ駒で始めます。', kaku: '上手が角なしで始めます。', hisha: '上手が飛車なしで始めます。', ni: '上手が飛車と角なしで始めます。', yon: '上手が飛車・角・香車2枚なしで始めます。', roku: '上手が飛車・角・香車・桂馬なしで始めます。' };
 const calm = matchMedia('(prefers-reduced-motion:reduce)');
 
