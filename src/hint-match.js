@@ -1,27 +1,19 @@
 // 「ヒントどおりに指したら勝てるか」を、アプリと同じ設定の対局で確かめる。
-// node src/hint-match.js 強さ(1〜5) 局数 [ヒントの設定JSON]
-const fs = require('fs'), path = require('path');
-const S = new Function(fs.readFileSync(path.join(__dirname, 'engine.js'), 'utf8') + ';return Shogi;')();
-const page = fs.readFileSync(path.join(__dirname, 'page.html'), 'utf8');
-const LEVELS = new Function(page.match(/const LEVELS = \[[\s\S]*?\}\];/)[0] + ';return LEVELS;')();
-const lv = +process.argv[2] - 1, n = +process.argv[3], first = +(process.env.FIRST || 0);
-const HINT = process.argv[4] ? JSON.parse(process.argv[4]) : { time: LEVELS[lv].hint || 1500, careful: true };
-const SC = +(process.env.SCALE || 1); // 両者の持ち時間を同じ割合で縮めて、早く終わらせる
-for (const o of [HINT, LEVELS[lv].opt]) o.time *= SC;
-const start = S.STARTS.hirate.sfen;
+// node src/hint-match.js 強さ(1〜6) 局数   環境変数 SCALE=0.1 で両者の時間を1/10に、START=roku などで駒落ち
+const fs = require('fs'), path = require('path'), r = f => fs.readFileSync(path.join(__dirname, f), 'utf8');
+const S = new Function(r('engine.js') + ';return Shogi;')(), makePro = new Function(r('pro/glue.js') + ';return makePro;')();
+const LEVELS = new Function(r('page.html').match(/const LEVELS = \[[\s\S]*?\}\];/)[0] + ';return LEVELS;')();
+const L = LEVELS[process.argv[2] - 1], n = +process.argv[3], SC = +(process.env.SCALE || 1), start = S.STARTS[process.env.START || 'hirate'].sfen;
+const wasm = require('./pro/build.js').wasm(), net = fs.readFileSync(path.join(__dirname, 'pro/net.bin')), book = require('./pro/book.js').build(S), mk = () => makePro(wasm, net, S);
+const H = mk(), C = L.opt.pro && mk(), ht = (L.hint || 1500) * SC, opt = { ...L.opt, time: L.opt.time * SC };
 for (let g = 0; g < n; g++) {
-  const me = (g + first) % 2, ms = [], p = new S.Position(start), dep = [[], []], sc = []; let res = '引分';
+  const me = (g + +(process.env.FIRST || 0)) % 2, ms = [], p = new S.Position(start); let res = '引分';
   for (let i = 0; i < 400; i++) {
     const legal = p.legalMoves(); if (!legal.length) { res = p.side === me ? '負け' : '勝ち'; break; }
-    const hint = p.side === me;
-    const opt = hint ? HINT : ms.length < 4 && !LEVELS[lv].opt.noise ? { depth: 2, noise: 15, time: 2000 } : LEVELS[lv].opt;
-    const r = S.think(start, ms, opt);
-    if (!legal.includes(r.move)) throw new Error('反則の手: ' + r.move);
-    if (r.depth) dep[hint ? 0 : 1].push(r.depth);
-    if (hint) sc.push(r.score);
-    p.make(r.move); ms.push(r.move);
-    const rep = S.repetition(start, ms); if (rep !== null) { res = rep === 'draw' ? '引分' : rep === me ? '負け' : '勝ち'; break; }
+    const b = opt.book && book[p.key()], m = p.side === me ? H.think(start, ms, { time: ht }).move : b ? b[Math.random() * b.length | 0] : C ? C.think(start, ms, opt).move
+      : S.think(start, ms, ms.length < 4 && !opt.noise ? { depth: 2, noise: 15, time: 2000 } : opt).move;
+    if (!legal.includes(m)) throw new Error('反則の手: ' + m);
+    p.make(m); ms.push(m); const rep = S.repetition(start, ms); if (rep !== null) { res = rep === 'draw' ? '引分' : rep === me ? '負け' : '勝ち'; break; }
   }
-  const av = a => (a.reduce((x, y) => x + y, 0) / a.length).toFixed(1);
-  console.log(`${res} 相手=${LEVELS[lv].name} ヒント=${me ? '後手' : '先手'} ${ms.length}手 平均の読み ヒント${av(dep[0])}/相手${av(dep[1])}`);
+  console.log(`相手=${L.name} ${res} ヒント=${me ? '後手' : '先手'} ${ms.length}手`);
 }

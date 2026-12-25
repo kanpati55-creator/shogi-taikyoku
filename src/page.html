@@ -151,7 +151,7 @@ fieldset{border:0;padding:0;margin:0}legend{font-weight:600;padding:0 0 6px}
 <dialog id="dNew" aria-labelledby="tNew"><h2 id="tNew">新しい対局</h2>
 <form method="dialog" id="fNew">
   <fieldset><legend>対戦相手</legend><div class="seg" id="sMode"></div></fieldset>
-  <fieldset id="fsLevel"><legend>コンピューターの強さ</legend><div class="seg" id="sLevel"></div><p class="note" id="nLevel"></p></fieldset>
+  <fieldset id="fsLevel"><legend>コンピューターの強さ</legend><div class="seg three" id="sLevel"></div><p class="note" id="nLevel"></p></fieldset>
   <fieldset id="fsSide"><legend>あなたの番</legend><div class="seg" id="sSide"></div></fieldset>
   <fieldset><legend>駒の数（ハンデ）</legend><div class="seg three" id="sStart"></div><p class="note" id="nStart"></p></fieldset>
   <div class="row"><button class="b" type="button" id="bCancel">やめる</button><button class="b go" id="bStart">対局をはじめる</button></div>
@@ -164,13 +164,14 @@ fieldset{border:0;padding:0;margin:0}legend{font-weight:600;padding:0 0 6px}
 <script>
 {
 const $ = id => document.getElementById(id), S = Shogi, KEY = 'shogi-app-v1';
-// ヒントは相手の2倍以上の時間を使う（hint: ミリ秒）。同じ時間では五分にしかならない
+// pro: src/pro の頭脳を使う。hint: ヒントの考える時間（ミリ秒）。old: プロの頭脳を読み込めなかったときの時間
 const LEVELS = [
   { name: 'はじめて', note: 'よくうっかりします。駒の動きを覚えたばかりの方に。', opt: { depth: 1, noise: 400, time: 3000 } },
   { name: 'やさしい', note: '1手先だけ考えます。ときどき悪い手を指します。', opt: { depth: 2, noise: 90, time: 3000 } },
   { name: 'ふつう', note: 'ただで取れる駒は見のがしません。', opt: { depth: 3, noise: 35, time: 3000 } },
-  { name: 'つよい', note: '数手先まで読みます。', opt: { depth: 4, time: 2000 }, hint: 2500 },
-  { name: '本気', note: '毎回3秒ほど考えて、読めるだけ読みます。ヒントも6秒ほどかけて考えます。', opt: { time: 3000 }, hint: 6000 }];
+  { name: 'つよい', note: '数手先まで読みます。', opt: { depth: 4, time: 2000 }, old: 2500 },
+  { name: '本気', note: '毎回3秒ほど考えて、読めるだけ読みます。', opt: { time: 3000 }, hint: 2000, old: 6000 },
+  { name: 'プロ', note: '定跡を使い、玉を囲って戦います。毎回3秒ほど考えます。とても強いです。', opt: { time: 3000, pro: true, book: true }, hint: 5000, old: 6000 }];
 const STARTNOTE = { hirate: 'おたがい同じ駒で始めます。', kaku: '上手が角なしで始めます。', hisha: '上手が飛車なしで始めます。', ni: '上手が飛車と角なしで始めます。', yon: '上手が飛車・角・香車2枚なしで始めます。', roku: '上手が飛車・角・香車・桂馬なしで始めます。' };
 const calm = matchMedia('(prefers-reduced-motion:reduce)');
 
@@ -269,10 +270,10 @@ function render() {
   else if (G.result) { st.textContent = endText(); st.className = 'end'; }
   else {
     const c = chk >= 0 ? '<b>王手</b>' : '';
-    st.innerHTML = c + (cpuTurn() ? '<span class="dots">コンピューターが考え中</span>' : thinking && !lock ? '<span class="dots">良い手をさがしています</span>'
+    st.innerHTML = c + (cpuTurn() ? '<span class="dots">' + (LEVELS[G.level].opt.pro && !pro && !proBad && !proMiss ? '「プロ」を読み込み中' : 'コンピューターが考え中') + '</span>' : thinking && !lock ? '<span class="dots">良い手をさがしています</span>'
       : `<span>${G.mode === 'cpu' ? 'あなたの番です' : sideName(pos.side) + 'の番です'}</span>` + (hint ? `<small>ヒント：${S.moveText(pos, hint, -1).replace(/\(.*/, '')}</small>` : thinking ? '<small class="dots">ヒント</small>' : ''));
   }
-  $('info').textContent = (G.mode === 'cpu' ? '強さ：' + LEVELS[G.level].name : 'ふたりで対局') + '　' + S.STARTS[G.start].name;
+  $('info').textContent = (G.mode === 'cpu' ? '強さ：' + LEVELS[G.level].name + (LEVELS[G.level].opt.pro && (proBad || proMiss) ? '（読み込めず代役）' : '') : 'ふたりで対局') + '　' + S.STARTS[G.start].name;
   $('bUndo').disabled = !G.moves.length || view !== null || (G.mode === 'cpu' && !G.moves.some((m, i) => (i + firstSide()) % 2 === G.human));
   $('bHint').disabled = lock || !!G.result || cpuTurn() || !!thinking || view !== null;
   $('bLock').setAttribute('aria-pressed', lock);
@@ -327,7 +328,7 @@ function play(m, dragged) {
   save(); next();
 }
 function next() { render(); if (cpuTurn()) ask(LEVELS[G.level].opt, m => play(m), 550); else if (lock) askHint(); }
-function askHint() { if (G.result || cpuTurn() || hint) return; ask({ time: G.mode === 'cpu' && LEVELS[G.level].hint || 1500, careful: true, exact: true }, m => { hint = m; render(); }, 300); render(); }
+function askHint() { if (G.result || cpuTurn() || hint) return; const L = G.mode === 'cpu' ? LEVELS[G.level] : {}; ask({ time: L.hint || 1500, old: L.old || 1500, pro: true, exact: true }, m => { hint = m; render(); }, 300); render(); }
 
 // ---- 思考は裏側で動かす（画面が固まらないように） ----
 let worker = null, jobId = 0;
@@ -335,20 +336,40 @@ function stopThink() { if (thinking && worker) { worker.terminate(); worker = nu
 function getWorker() {
   if (worker) return worker;
   try {
-    const src = $('engine').textContent + ';onmessage=e=>{const d=e.data;postMessage({id:d.id,r:Shogi.think(d.sfen,d.moves,d.opt)})};';
-    worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    const src = $('engine').textContent + ';let P;onmessage=e=>{const d=e.data;if(d.pro){try{P=makePro(d.pro.wasm,d.pro.net,Shogi)}catch(x){postMessage({bad:String(x)})}return}const o=d.opt;postMessage({id:d.id,r:o.pro&&P?P.think(d.sfen,d.moves,o):Shogi.think(d.sfen,d.moves,o.pro?{time:o.old||o.time,careful:true}:o)})};';
+    worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))); worker.hasPro = false;
   } catch (e) { worker = null; }
   return worker;
 }
+// プロの頭脳（pro.js 約4MB）は、初めて使うときに読み込む
+let pro = null, proWait = null, proBad = false, proMiss = false; // proMiss: 通信できず読み込めなかった
+function loadPro() {
+  if (pro || proBad) return Promise.resolve(pro);
+  return proWait = proWait || new Promise(ok => {
+    const s = document.createElement('script'), un = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
+    s.src = 'pro.js?v=/*PROVER*/'; s.onerror = () => { proWait = null; proMiss = true; s.remove(); ok(null); };
+    s.onload = () => { try { pro = { wasm: un(SHOGI_PRO.wasm), net: un(SHOGI_PRO.net), book: SHOGI_PRO.book }; proMiss = false; } catch (e) { proWait = null; } s.remove(); ok(pro); };
+    document.head.append(s);
+  });
+}
 function ask(opt, done, minMs) {
   stopThink(); const id = ++jobId, t0 = Date.now(); thinking = id;
-  if (G.moves.length < 4 && !opt.noise && !opt.exact) opt = { depth: 2, noise: 15, time: 2000 }; // 出だしは毎回少し変える
+  if (opt.pro && !pro && !proBad) { loadPro().then(() => { if (id === jobId) { run(opt, done, minMs, id, t0); render(); } }); return; }
+  run(opt, done, minMs, id, t0);
+}
+function run(opt, done, minMs, id, t0) {
+  if (opt.book && pro) { // 定跡にある局面なら、その中から選ぶ
+    const c = (pro.book[pos.key()] || []).filter(m => legal.includes(m));
+    if (c.length) { const m = c[Math.random() * c.length | 0]; setTimeout(() => { if (id !== jobId) return; thinking = 0; done(m); }, Math.max(0, minMs + 250 - (Date.now() - t0))); return; }
+  }
+  if (G.moves.length < 4 && !opt.noise && !opt.exact && !opt.pro) opt = { depth: 2, noise: 15, time: 2000 }; // 出だしは毎回少し変える
   const msg = { id, sfen: sfen(), moves: G.moves.slice(), opt };
   const fin = r => { if (id !== jobId) return; setTimeout(() => { if (id !== jobId) return; thinking = 0; done(r.move); }, Math.max(0, minMs - (Date.now() - t0))); };
-  const local = () => setTimeout(() => { if (id === jobId) fin(S.think(msg.sfen, msg.moves, opt)); }, 60);
+  const local = () => setTimeout(() => { if (id === jobId) fin(S.think(msg.sfen, msg.moves, opt.pro ? { time: opt.old || opt.time, careful: true } : opt)); }, 60);
   const w = getWorker();
   if (!w) return local();
-  w.onmessage = e => { if (e.data.id === id) fin(e.data.r); };
+  w.onmessage = e => { if (e.data.bad) { proBad = true; render(); } else if (e.data.id === id) fin(e.data.r); };
+  if (opt.pro && pro && !proBad && !w.hasPro) { w.hasPro = true; w.postMessage({ pro: { wasm: pro.wasm, net: pro.net } }); }
   w.onerror = () => { worker = null; if (id === jobId) local(); };
   w.postMessage(msg);
 }
