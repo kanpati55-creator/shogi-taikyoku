@@ -22,7 +22,7 @@ header{background:var(--heri);color:#fff;display:flex;align-items:center;gap:12p
 h1{font:600 25px/1 "Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;margin:0;background:var(--heri);padding:8px 14px 8px 0}
 header p{margin:0 0 0 auto;background:var(--heri);padding:4px 0 4px 12px;font-size:14px}
 main{display:grid;justify-content:center;gap:8px;padding:8px 10px calc(16px + env(safe-area-inset-bottom,0px));grid-template-columns:auto;grid-template-areas:"status" "opp" "board" "mine" "tools" "kifu"}
-#status{grid-area:status;font-weight:600;font-size:18px;min-height:30px;display:flex;align-items:center;gap:10px}
+#status{grid-area:status;font-weight:600;font-size:18px;min-height:36px;display:flex;align-items:center;gap:10px}
 #status.end{color:#8d1f0d}
 #status b{background:var(--shu);color:#fff;padding:1px 10px;border-radius:3px;font-weight:600}
 .dots::after{content:"";display:inline-block;width:1.4em;text-align:left;animation:dots 1.2s steps(1) infinite}
@@ -39,8 +39,10 @@ main{display:grid;justify-content:center;gap:8px;padding:8px 10px calc(16px + en
 #cells .last{background:rgba(214,92,24,.34)}
 #cells .from{background:rgba(214,92,24,.15)}
 #cells .sel,.hand .sel{background:rgba(30,80,190,.34)}
-#cells .hint{background:rgba(20,130,80,.36)}
-#cells .hint.to{background:rgba(12,120,70,.62);box-shadow:inset 0 0 0 3px #0d5636}
+#cells .hint{background:rgba(12,120,70,.5);box-shadow:inset 0 0 0 3px #0d5636}
+#cells .hint.to{background:rgba(12,120,70,.62)}
+#arrow{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:visible}
+#arrow path{fill:none;stroke:#0d5636;stroke-width:.13;stroke-linecap:round;stroke-linejoin:round;opacity:.85}
 #cells .hint.sel{background:rgba(30,80,190,.34)}
 #cells .chk{background:rgba(205,25,15,.6)}
 #cells .can::after{content:"";position:absolute;width:32%;height:29%;border-radius:50%;background:rgba(24,66,160,.62);pointer-events:none}
@@ -60,7 +62,7 @@ main{display:grid;justify-content:center;gap:8px;padding:8px 10px calc(16px + en
 .hand h2.on::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--shu);margin-right:5px;box-shadow:0 0 0 2px #fff}
 .hand button{all:unset;box-sizing:border-box;position:relative;width:calc(var(--c)*.96);height:calc(var(--c)*1.04);flex:0 1 auto;display:grid;place-items:center;border-radius:4px;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .hand i{position:absolute;right:-1px;bottom:-1px;font:700 13px/18px "Hiragino Sans",sans-serif;min-width:18px;text-align:center;background:var(--heri);color:#fff;border-radius:9px;padding:0 4px}
-.hand .hint{background:rgba(20,130,80,.55)}
+.hand .hint{background:rgba(12,120,70,.55);box-shadow:inset 0 0 0 3px #0d5636}
 
 /* ボタン */
 .b{font:600 15px/1.2 inherit;font-family:inherit;min-height:44px;padding:0 14px;border:1.5px solid var(--heri);border-radius:4px;background:var(--paper);color:var(--heri);cursor:pointer;touch-action:manipulation}
@@ -70,7 +72,7 @@ main{display:grid;justify-content:center;gap:8px;padding:8px 10px calc(16px + en
 #tools{grid-area:tools;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}#tools .b{padding:0 4px}
 .two{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(44px,1fr)}.two .b:first-child{border-radius:4px 0 0 4px;border-right:0}.two .b:last-child{border-radius:0 4px 4px 0;font-size:14px}
 #bLock[aria-pressed=true]{background:#17704a;border-color:#17704a;color:#fff}
-#status small{font-size:14px;font-weight:600;color:#0d5636;white-space:nowrap}
+#status small{font-size:14px;line-height:1.25;font-weight:600;color:#0d5636;white-space:nowrap}
 #kifu{grid-area:kifu;background:var(--paper);border-radius:4px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
 #kifu h2{font-size:16px;margin:0;display:flex;justify-content:space-between;align-items:center}
 #list{margin:0;padding:0;list-style:none;overflow-y:auto;height:180px;font-variant-numeric:tabular-nums;overscroll-behavior:contain}
@@ -86,6 +88,7 @@ main{display:grid;justify-content:center;gap:8px;padding:8px 10px calc(16px + en
 #pro{position:absolute;z-index:6;background:#fff;border-radius:6px;box-shadow:0 6px 22px rgba(0,0,0,.5);display:flex;padding:6px;gap:6px}
 #pro button{all:unset;box-sizing:border-box;width:84px;text-align:center;cursor:pointer;font-weight:600;font-size:15px;border-radius:4px;padding:4px;background:var(--paper)}
 #pro button:hover,#pro button:focus-visible{background:#d3dbf0}#pro .k{width:52px;height:56px;margin:auto}
+#pro button.rec{background:#1a6a45;color:#fff}#pro button.rec:hover,#pro button.rec:focus-visible{background:#0d5636}
 #oute{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;z-index:5;opacity:0}
 #oute span{font:600 calc(var(--c)*1.5)/1 "Hiragino Mincho ProN","Yu Mincho",serif;color:#fff;background:var(--shu);padding:.18em .4em;border-radius:6px}
 #oute.go{animation:oute 1s ease-out}
@@ -766,6 +769,7 @@ function render() {
   const nums = [9, 8, 7, 6, 5, 4, 3, 2, 1], kan = [...'一二三四五六七八九'];
   $('co').innerHTML = (flip ? [...nums].reverse() : nums).map(n => `<span>${n}</span>`).join('');
   $('ro').innerHTML = (flip ? [...kan].reverse() : kan).map(n => `<span>${n}</span>`).join('');
+  drawArrow(live && hint && (hint >> 7 & 127) < 81 ? hint : 0);
   // 状態
   const st = $('status'); st.className = '';
   if (view !== null) st.textContent = view ? `${view}手目を表示しています` : '最初の場面を表示しています';
@@ -773,7 +777,7 @@ function render() {
   else {
     const c = chk >= 0 ? '<b>王手</b>' : '';
     st.innerHTML = c + (cpuTurn() ? '<span class="dots">' + (LEVELS[G.level].opt.pro && !pro && !proBad && !proMiss ? '「プロ」を読み込み中' : 'コンピューターが考え中') + '</span>' : thinking && !lock ? '<span class="dots">良い手をさがしています</span>'
-      : `<span>${G.mode === 'cpu' ? 'あなたの番です' : sideName(pos.side) + 'の番です'}</span>` + (hint ? `<small>ヒント：${S.moveText(pos, hint, -1).replace(/\(.*/, '')}</small>` : thinking ? '<small class="dots">ヒント</small>' : ''));
+      : `<span>${G.mode === 'cpu' ? 'あなたの番です' : sideName(pos.side) + 'の番です'}</span>` + (hint ? `<small>ヒント：${S.moveText(pos, hint, -1).replace(/\(.*/, '')}<br>緑の升を押すと指せます</small>` : thinking ? '<small class="dots">ヒント</small>' : ''));
   }
   $('info').textContent = (G.mode === 'cpu' ? '強さ：' + LEVELS[G.level].name + (LEVELS[G.level].opt.pro && (proBad || proMiss) ? '（読み込めず代役）' : '') : 'ふたりで対局') + '　' + S.STARTS[G.start].name;
   $('bUndo').disabled = !G.moves.length || view !== null || (G.mode === 'cpu' && !G.moves.some((m, i) => (i + firstSide()) % 2 === G.human));
@@ -787,6 +791,15 @@ function render() {
   $('bSwap').hidden = !G.alt; $('bSwap').textContent = G.branch ? '元の対局に戻す' : '指し直しに戻す';
   $('list').querySelectorAll('button').forEach((b, i) => { b.classList.toggle('on', i + 1 === at); });
   const cur = $('list').children[at - 1]; if (cur) { const l = $('list'); const y = cur.offsetTop - l.offsetTop; if (y < l.scrollTop || y > l.scrollTop + l.clientHeight - 34) l.scrollTop = y - l.clientHeight + 40; } else $('list').scrollTop = 0;
+}
+// ヒントの矢印（動かす駒 → 行き先）
+function drawArrow(m) {
+  let a = $('arrow'); if (!m) { if (a) a.remove(); return; }
+  const at = s => { const i = flip ? 80 - s : s; return [i % 9 + .5, (i / 9 | 0) + .5]; }, [x, y] = at(m >> 7 & 127), [X, Y] = at(m & 127);
+  const n = Math.hypot(X - x, Y - y), u = (X - x) / n, v = (Y - y) / n, ex = X - u * .2, ey = Y - v * .2, q = .24, f = z => z.toFixed(3);
+  const d = `M${f(x + u * .36)} ${f(y + v * .36)}L${f(ex)} ${f(ey)}M${f(ex - u * q - v * q)} ${f(ey - v * q + u * q)}L${f(ex)} ${f(ey)}L${f(ex - u * q + v * q)} ${f(ey - v * q - u * q)}`;
+  if (!a) { $('cells').insertAdjacentHTML('beforeend', '<svg id="arrow" viewBox="0 0 9 9" preserveAspectRatio="none" aria-hidden="true"><path/></svg>'); a = $('arrow'); }
+  a.firstChild.setAttribute('d', d);
 }
 const firstSide = () => sfen().split(' ')[1] === 'w' ? 1 : 0;
 function kifuList() {
@@ -881,16 +894,22 @@ const myTurn = () => view === null && !G.result && !cpuTurn() && !waitPro;
 function tryMove(to, dragged) {
   const c = targets().filter(m => (m & 127) === to);
   if (!c.length) return false;
-  if (c.length === 1) { play(c[0], dragged); return true; }
-  // 成る・成らないを聞く
+  // ヒントと同じ行き先に、ちがう駒で行こうとした（押しまちがいを防ぐ）
+  const wrong = hint && (hint & 127) === to && (hint >> 7 & 127) !== sel;
+  if (c.length === 1 && !wrong) { play(c[0], dragged); return true; }
+  // 成る・成らない、またはどちらの駒で指すかを聞く
   waitPro = true;
-  const p = pos.board[sel], up = p < 0 !== flip, box = $('pro'), sg = p < 0 ? -8 : 8;
-  box.innerHTML = `<button type="button" data-p="1">${koma(p + sg, false)}成る</button><button type="button" data-p="0">${koma(p, false)}成らない</button>`;
+  const box = $('pro'), on = f => f > 80 ? (pos.side ? 81 - f : f - 81) : pos.board[f], p = on(sel), sg = p < 0 ? -8 : 8, rec = v => !wrong && hint && c.some(m => m === hint && m >> 14 === v);
+  box.innerHTML = wrong ? `<button type="button" class="rec" data-p="h">${koma(on(hint >> 7 & 127) + (hint >> 14 ? sg : 0), false)}ヒントの手</button><button type="button" data-p="x">${koma(p, false)}この駒で</button>`
+    : `<button type="button" class="${rec(1) ? 'rec' : ''}" data-p="1">${koma(p + sg, false)}成る</button><button type="button" class="${rec(0) ? 'rec' : ''}" data-p="0">${koma(p, false)}成らない</button>`;
   box.hidden = false;
   const b = $('board').getBoundingClientRect(), r = cellOf(to).getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight;
   box.style.left = Math.max(4, Math.min(b.width - w - 4, r.left - b.left + r.width / 2 - w / 2)) + 'px';
   const y = r.top - b.top; box.style.top = (y > b.height / 2 ? y - h - 6 : y + r.height + 6) + 'px';
-  box.onclick = e => { const t = e.target.closest('button'); if (!t) return; box.hidden = true; waitPro = false; play(c.find(m => (m >> 14) === +t.dataset.p), dragged); };
+  box.onclick = e => { const t = e.target.closest('button'); if (!t) return; box.hidden = true; waitPro = false;
+    if (t.dataset.p === 'h') return play(hint);
+    if (t.dataset.p === 'x') { if (c.length === 1) return play(c[0], dragged); hint = null; tryMove(to, dragged); return; }
+    play(c.find(m => (m >> 14) === +t.dataset.p), dragged); };
   box.firstElementChild.focus({ preventScroll: true });
   return true;
 }
@@ -904,6 +923,7 @@ $('cells').addEventListener('click', e => {
   if (!myTurn()) return;
   const s = sqAt(b.dataset.i), v = pos.board[s];
   if (v && (v < 0 ? 1 : 0) === pos.side) return choose(s);
+  if (sel === null && hint && s === (hint & 127)) return play(hint); // 緑の升を押すだけでヒントどおりに指す
   if (sel !== null && !tryMove(s)) { sel = null; render(); }
 });
 for (const id of ['opp', 'mine']) $(id).addEventListener('click', e => {
