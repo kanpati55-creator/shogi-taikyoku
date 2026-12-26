@@ -125,7 +125,7 @@ fieldset{border:0;padding:0;margin:0}legend{font-weight:600;padding:0 0 6px}
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <linearGradient id="wood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbe2ab"/><stop offset="1" stop-color="#e5b361"/></linearGradient></defs></svg>
-<header><h1>将棋</h1><small id="ver">12/26 11:01版</small><p id="info"></p></header>
+<header><h1>将棋</h1><small id="ver">12/26 13:11版</small><p id="info"></p></header>
 <main>
   <div id="status" role="status"></div>
   <section class="hand" id="opp" aria-label="相手の持ち駒"></section>
@@ -695,7 +695,7 @@ function makePro(wasmBytes, netBytes, S) {
   return { think, load, x, io };
 }
 // 作戦の組み立て（先手から見た「元の升 駒 行き先」。上の段から順に進める。後手は盤を回して使う）
-makePro.T = { rows: 2, tol: 40, rook: 250, min: 5, furi: 180, i: 40 }; // おまけの点の決め方
+makePro.T = { rows: 2, tol: 40, rook: 350, min: 5, furi: 300, i: 40 }; // おまけの点の決め方
 makePro.PLANS = {
   '四間飛車': ['77歩76 67歩66 28飛68', '79銀78 59玉48 48玉38 38玉28 88角77', '39銀38', '69金58 17歩16 78銀67 97歩96', '47歩46 58金47 37歩36 67銀56'],
   '三間飛車': ['77歩76 67歩66 28飛78', '79銀68 59玉48 48玉38 38玉28 88角77', '39銀38', '69金58 17歩16 68銀67 97歩96', '47歩46 58金47 37歩36 67銀56'],
@@ -911,7 +911,7 @@ function loadPro() {
   if (pro || proBad) return Promise.resolve(pro);
   return proWait = proWait || new Promise(ok => {
     const s = document.createElement('script'), un = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
-    s.src = 'pro.js?v=b7e6a0c7'; s.onerror = () => { proWait = null; proMiss = true; s.remove(); ok(null); };
+    s.src = 'pro.js?v=97020ad2'; s.onerror = () => { proWait = null; proMiss = true; s.remove(); ok(null); };
     s.onload = () => { try { pro = { wasm: un(SHOGI_PRO.wasm), net: un(SHOGI_PRO.net), book: SHOGI_PRO.book }; proMiss = false; } catch (e) { proWait = null; } s.remove(); ok(pro); };
     document.head.append(s);
   });

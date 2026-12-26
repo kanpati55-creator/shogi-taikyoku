@@ -109,9 +109,10 @@ int main(int argc, char **argv) {
   for (int i = 0; i < 1458; i++) FL[i] = (i / 81 + 9) % 18 * 81 + 80 - i % 81; for (int i = 0; i < 76; i++) FL[1458 + i] = 1458 + (i + 38) % 76;
   for (int i = 0; i < 1534; i++) MR[i] = i < 1458 ? i / 81 * 81 + mir(i % 81) : i; if (getenv("WD")) WD = atof(getenv("WD"));
   double t0 = now(); long total = 0; uint8_t **raw = malloc(8 * nf); long *cnt = malloc(8 * nf);
-  for (int i = 0; i < nf; i++) { FILE *f = fopen(argv[3 + i], "rb"); fseek(f, 0, SEEK_END); cnt[i] = ftell(f) / 40; rewind(f); raw[i] = malloc(cnt[i] * 40); fread(raw[i], 40, cnt[i], f); fclose(f); total += cnt[i]; }
+  for (int i = 0; i < nf; i++) { FILE *f = fopen(argv[3 + i], "rb"); fseek(f, 0, SEEK_END); cnt[i] = ftell(f) / 40; fclose(f); total += cnt[i]; }
   Rec *R = malloc((total + 64) * sizeof(Rec)); long CH = 64; __block long bad = 0; long n = 0, nv = 0; Rec *Vd = malloc(400000 * sizeof(Rec));
-  for (int i = 0; i < nf; i++) {
+  for (int i = 0; i < nf; i++) { // 1ファイルずつ読んで、使う局面だけを詰めて残す（全部を一度に載せるとメモリが足りない）
+    { FILE *f = fopen(argv[3 + i], "rb"); raw[i] = malloc(cnt[i] * 40); cnt[i] = fread(raw[i], 40, cnt[i], f); fclose(f); }
     long c = cnt[i], per = (c + CH - 1) / CH; long *got = calloc(CH, 8); Rec *base = R + n; uint8_t *src = raw[i];
     dispatch_apply(CH, DISPATCH_APPLY_AUTO, ^(size_t k) { int8_t bd[81]; int hd[2][8], sd; long b = 0; for (long j = k * per; j < (long)(k + 1) * per && j < c; j++) { int r = decode(src + j * 40, base + k * per + got[k], bd, hd, &sd); if (r > 0) got[k]++; else if (r < 0) b++; } __sync_fetch_and_add(&bad, b); });
     long w = 0; for (int k = 0; k < CH; k++) { memmove(base + w, base + k * per, got[k] * sizeof(Rec)); w += got[k]; }
