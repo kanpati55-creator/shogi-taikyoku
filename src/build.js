@@ -7,5 +7,7 @@ const pro = `// 「プロ」の頭脳（読みのプログラム・学んだ重�
 var SHOGI_PRO={wasm:"${wasm.toString('base64')}",net:"${net.toString('base64')}",book:${JSON.stringify(book)}};\n`;
 fs.writeFileSync(out('pro.js'), pro);
 const ver = crypto.createHash('sha1').update(pro).digest('hex').slice(0, 8);
-fs.writeFileSync(out('index.html'), r('page.html').replace('/*ENGINE*/', () => '\n' + engine + '\n' + r('pro/glue.js')).replace('/*PROVER*/', ver));
+// 画面の左上に出す版の日付（作った日時）。開きっぱなしの古い画面を見分けるため
+const built = new Date().toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+fs.writeFileSync(out('index.html'), r('page.html').replace('/*ENGINE*/', () => '\n' + engine + '\n' + r('pro/glue.js')).replace('/*PROVER*/', ver).replace('/*BUILT*/', built));
 console.log(`index.html と pro.js（${(pro.length / 1e6).toFixed(1)}MB）を作りました`);

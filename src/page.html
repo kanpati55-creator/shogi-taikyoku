@@ -19,7 +19,8 @@ body{margin:0;min-height:100dvh;color:var(--ink);font:16px/1.5 "Hiragino Sans","
   background:var(--tatami) repeating-linear-gradient(0deg,var(--tatami2) 0 1px,transparent 1px 4px);-webkit-text-size-adjust:100%}
 header{background:var(--heri);color:#fff;display:flex;align-items:center;gap:12px;padding:env(safe-area-inset-top,0px) max(16px,env(safe-area-inset-right,0px)) 0 max(16px,env(safe-area-inset-left,0px));min-height:50px;
   background-image:repeating-linear-gradient(45deg,var(--heri2) 0 1.5px,transparent 1.5px 13px),repeating-linear-gradient(-45deg,var(--heri2) 0 1.5px,transparent 1.5px 13px)}
-h1{font:600 25px/1 "Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;margin:0;background:var(--heri);padding:8px 14px 8px 0}
+h1{font:600 25px/1 "Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;margin:0;background:var(--heri);padding:8px 14px 8px 0;white-space:nowrap;flex:none}
+header small{flex:none;background:var(--heri);padding:4px 8px 4px 0;margin-left:-12px;font-size:12px;white-space:nowrap}
 header p{margin:0 0 0 auto;background:var(--heri);padding:4px 0 4px 12px;font-size:14px}
 main{display:grid;justify-content:center;gap:8px;padding:8px 10px calc(16px + env(safe-area-inset-bottom,0px));grid-template-columns:auto;grid-template-areas:"status" "opp" "board" "mine" "tools" "kifu"}
 #status{grid-area:status;font-weight:600;font-size:18px;min-height:36px;display:flex;align-items:center;gap:10px}
@@ -124,7 +125,7 @@ fieldset{border:0;padding:0;margin:0}legend{font-weight:600;padding:0 0 6px}
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <linearGradient id="wood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbe2ab"/><stop offset="1" stop-color="#e5b361"/></linearGradient></defs></svg>
-<header><h1>将棋</h1><p id="info"></p></header>
+<header><h1>将棋</h1><small id="ver">/*BUILT*/版</small><p id="info"></p></header>
 <main>
   <div id="status" role="status"></div>
   <section class="hand" id="opp" aria-label="相手の持ち駒"></section>
