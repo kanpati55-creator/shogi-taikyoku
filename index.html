@@ -888,11 +888,18 @@ function askHint() { if (G.result || cpuTurn() || hint) return; const L = G.mode
 
 // ---- 思考は裏側で動かす（画面が固まらないように） ----
 let worker = null, jobId = 0;
+// 相手とヒントは別々の頭脳を使う。同じ頭脳だと、ヒントが長く読んだ記憶を相手がそのまま使えてしまい、ヒントどおりに指しても勝てない（2026-12-26）
+const WORKER = `;let K, P = [], one = false; // one: メモリ不足などで1つしか作れなかった端末。考えるたびに記憶を消して使い回す
+function brain(hint) { const i = hint && !one ? 1 : 0; if (!K) return null;
+  if (!P[i]) try { P[i] = makePro(K.wasm, K.net, Shogi); } catch (x) { if (!i) { K = null; postMessage({ bad: String(x) }); return null; } one = true; }
+  if (one) P[0].x.clear(); return P[one ? 0 : i]; }
+onmessage = e => { const d = e.data; if (d.pro) { K = d.pro; brain(0); return; }
+  const o = d.opt, b = o.pro && brain(o.mate); postMessage({ id: d.id, r: b ? b.think(d.sfen, d.moves, o) : Shogi.think(d.sfen, d.moves, o.pro ? { time: o.old || o.time, careful: true } : o) }); };`;
 function stopThink() { if (thinking && worker) { worker.terminate(); worker = null; } thinking = 0; jobId++; }
 function getWorker() {
   if (worker) return worker;
   try {
-    const src = $('engine').textContent + ';let P;onmessage=e=>{const d=e.data;if(d.pro){try{P=makePro(d.pro.wasm,d.pro.net,Shogi)}catch(x){postMessage({bad:String(x)})}return}const o=d.opt;postMessage({id:d.id,r:o.pro&&P?P.think(d.sfen,d.moves,o):Shogi.think(d.sfen,d.moves,o.pro?{time:o.old||o.time,careful:true}:o)})};';
+    const src = $('engine').textContent + WORKER;
     worker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))); worker.hasPro = false;
   } catch (e) { worker = null; }
   return worker;

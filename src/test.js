@@ -49,4 +49,14 @@ const t1 = Shogi.think('4k4/9/4P4/9/9/9/9/9/4K4 b G 1', [], { time: 1000 });
 eq('1手詰め（頭金）', t1.move, drop(5, 5, 2));
 const r = Shogi.think(STARTS.hirate.sfen, [], { time: 2000 });
 console.log('初手の読み: 深さ' + r.depth + ' / ' + Math.round(r.nodes / r.ms) + '千局面/秒 / ' + Shogi.moveText(p, r.move));
+// 相手とヒントが別々の頭脳で考えるか（同じだと、ヒントが読んだ記憶を相手が使えてしまう）
+{
+  const src = new Function(fs.readFileSync(path.join(__dirname, 'page.html'), 'utf8').match(/const WORKER = `[\s\S]*?`;/)[0] + ';return WORKER;')();
+  const run = fail => { const out = []; let made = 0; const mk = () => { if (++made > fail) throw new Error('memory'); const id = made; return { x: { clear() { out.push('clear' + id); } }, think: () => ({ move: id }) }; };
+    const f = new Function('Shogi', 'makePro', 'postMessage', 'let onmessage' + src + ';return onmessage;')({ think: () => ({ move: 0 }) }, mk, m => out.push(m.bad ? 'bad' : m.r.move));
+    f({ data: { pro: {} } }); for (const opt of [{ pro: 1 }, { pro: 1, mate: 12 }, { pro: 1 }, { pro: 1, mate: 12 }, {}]) f({ data: { id: 1, opt } }); return out.join(); };
+  eq('相手とヒントの頭脳は別', run(9), '1,2,1,2,0');
+  eq('頭脳を1つしか作れないときは、毎回記憶を消して使う', run(1), '1,clear1,1,clear1,1,clear1,1,0');
+  eq('頭脳を作れないときは代役', run(0), 'bad,0,0,0,0,0');
+}
 console.log(bad ? '\n失敗 ' + bad + ' 件' : '\nすべて合格'); process.exit(bad ? 1 : 0);
