@@ -26,6 +26,11 @@ ck('詰み 頭金', mt('4k4/9/4P4/9/9/9/9/9/4K4 b G 1'), 1); ck('詰み 香を�
 { // 勝勢なのに「１四歩打・１三歩成」をくり返して歩を捨てていた局面（2026-12-25）。くり返しの手を選ばない
   const h = JSON.parse(r('test-loop.json')), p = P.load(H, h); for (const t of [500, 1500]) { P.x.clear(); const m = P.think(H, h, { time: t, mate: 12 }).move; ck('歩を捨てるくり返しをしない ' + S.moveText(p, m, -1), S.moveText(p, m, -1).startsWith('１四歩'), false); }
 }
+{ // 寄せ（2026-12-26 の実戦から）: 王手をかけない決め手「３五銀打」を見つける／29手かかっていた詰みを、もっと短く詰ます
+  const T = JSON.parse(r('test-finish.json')); P.x.clear(); const m = P.think(H, T.quiet, { time: 10000, mate: 12 }); ck('静かな決め手 ' + S.moveText(P.load(H, T.quiet), m.move, -1), m.score > 29000, true);
+  P.x.clear(); const a = P.think(H, T.long, { time: 5000, mate: 12 }); ck('短い詰み（' + (30000 - a.score) + '手）', 30000 - a.score <= 23, true);
+  const p = new S.Position(H), h = T.long.slice(); h.forEach(m => p.make(m)); let i = 0; for (; i < 40; i++) { const L = p.legalMoves(); if (!L.length) break; const m = i % 2 ? L[Math.random() * L.length | 0] : P.think(H, h, { time: 2000, mate: 12 }).move; p.make(m); h.push(m); } ck('見つけた詰みを最後まで（' + i + '手）', !p.legalMoves().length && i % 2 === 1, true);
+}
 // 作戦: アプリと同じく定跡つきで30手まで指す。振り飛車なら飛車を必ず振り、ほかは作戦の手が4回以上入るか（後手の矢倉は、相手の角交換などで組めないことがあるので1回以上）
 const book = require('./book.js').build(S);
 for (const n in makePro.PLANS) for (const me of [0, 1]) {

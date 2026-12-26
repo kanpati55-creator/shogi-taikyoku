@@ -38,7 +38,7 @@ typedef struct {
   u16 pv; int nodes, stop, rootDepth; double t0, hard;
   int lmr[64][64]; u16 rootm[600]; int rootn;
   int io[1024]; u64 rsd; i16 bon[1 << 15]; int rsc, rside;
-  struct { u64 key; uint32_t pn, dn; u16 mv, len; } mt[1 << 17]; int mn, mstop, useMt; double mend; // 詰み探し用
+  struct { u64 key; uint32_t pn, dn; u16 mv, len; } mt[1 << 17]; int mn, mlim, mdep, mstop, useMt; double mend; // 詰み探し用
 } Big;
 #ifdef __wasm__
 #define G ((Big *)0x180000)
@@ -395,7 +395,7 @@ static void mstore(u64 k, uint32_t pn, uint32_t dn, int mv, int len) {
 static inline int lined(int a, int b) { int r = a / 9 - b / 9, c = a % 9 - b % 9; return !r || !c || r == c || r == -c || (iabs(c) == 1 && iabs(r) == 2); }
 static void mate_(int ply, int or, uint32_t pt, uint32_t dt, uint32_t *rp, uint32_t *rd) {
   u16 l[600], mv[MCH]; u64 ck[MCH]; u8 bad[MCH]; int sd = G->side, c = in_check(sd), n = c ? gen_evasions(l, c) : gen(l, 3, 0), k = 0, ek = G->S81[G->king[sd ^ 1]]; u64 me = G->st[ply].key;
-  if (!(++G->mn & 127) && now() > G->mend) G->mstop = 1;
+  if ((!(++G->mn & 127) && now() > G->mend) || (G->mlim && G->mn > G->mlim)) G->mstop = 1;
   for (int i = 0; i < n && k < MCH; i++) {
     int m = l[i], fr = m >> 7 & 127; if (or && !lined(m & 127, ek) && (fr > 80 || !lined(fr, ek))) continue;
     do_move(m, ply); if (!in_check(sd) && (!or || in_check(sd ^ 1)) && !(or && fr == 81 + FU && !has_evasion(ply + 1))) {
@@ -403,7 +403,7 @@ static void mate_(int ply, int or, uint32_t pt, uint32_t dt, uint32_t *rp, uint3
     undo_move(ply);
   }
   if (!k) { *rp = or ? MINF : 0; *rd = or ? 0 : MINF; mstore(me, *rp, *rd, 0, 0); return; }
-  if (ply > MAXPLY - 8) { *rp = MINF; *rd = 0; return; }
+  if (ply > MAXPLY - 8 || (or && G->mdep && ply >= G->mdep)) { *rp = MINF; *rd = 0; return; } // mdep: この手数より長い詰みは探さない
   for (;;) {
     uint32_t sum = 0, b1 = MINF + 1, b2 = MINF + 1, bo = 0; int bi = 0, len = or ? 9999 : 0, bm = 0, all = 1;
     for (int i = 0; i < k; i++) {
@@ -414,13 +414,22 @@ static void mate_(int ply, int or, uint32_t pt, uint32_t dt, uint32_t *rp, uint3
     uint32_t pn = or ? b1 : sum, dn = or ? sum : b1; if (or && pn == 0) dn = MINF; if (!or && dn == 0) pn = MINF; if (!or && pn == 0) dn = MINF;
     if (pn >= pt || dn >= dt || !pn || !dn || G->mstop) { mstore(me, pn, dn, pn ? mv[bi] : bm, pn ? 0 : len); *rp = pn; *rd = dn; return; }
     uint32_t x, y, lim = b2 + b2 / 4 + 1; if (or) x = pt < lim ? pt : lim, y = dt - dn + bo; else y = dt < lim ? dt : lim, x = pt - pn + bo;
-    do_move(mv[bi], ply); uint32_t p, d; mate_(ply + 1, !or, x, y, &p, &d); undo_move(ply); if (p == MINF && d == 0 && ply + 1 > MAXPLY - 8) bad[bi] = 1;
+    do_move(mv[bi], ply); uint32_t p, d; mate_(ply + 1, !or, x, y, &p, &d); undo_move(ply); if (p == MINF && d == 0 && (ply + 1 > MAXPLY - 8 || (!or && G->mdep && ply + 1 >= G->mdep))) bad[bi] = 1;
   }
 }
 // 詰みがあれば最初の一手を返す。io[4]=手数 io[5]=読んだ数
 API(mate) int mate(double ms) {
   uint32_t p, d; G->mn = G->mstop = 0; G->mend = now() + ms; mate_(0, 1, MINF, MINF, &p, &d); G->io[4] = 0; G->io[5] = G->mn; if (p) return 0;
   int h = mfind(G->st[0].key); if (h < 0) return 0; G->io[4] = G->mt[h].len; return G->mt[h].mv;
+}
+static void mclear(void) { for (int i = 0; i < 1 << 17; i++) G->mt[i].key = 0; }
+#ifndef SH
+#define SH .35 // 短い詰みを探し直す時間の割合
+#endif
+// 手数 len の詰みが見つかっているとき、もっと短い詰みがないか探し直す。戻り値は最初の一手（io[4]=手数）
+static int shorter(int mm, int len, double ms) {
+  double end = now() + ms; for (double t; len > 3 && (t = end - now()) > 1;) { mclear(); G->mdep = len - 2; int m = mate(t); G->mdep = 0; if (!m || G->io[4] >= len) break; mm = m; len = G->io[4]; }
+  mclear(); G->io[4] = len; return mm; // 手数を限って調べた「詰まない」は、ふだんの読みに使えないので消す
 }
 #ifndef VF
 #define VF .05
@@ -439,15 +448,57 @@ static int verify(int m, double ms) {
   }
   while (ply) undo_move(--ply); return found;
 }
+// ---- 静かな決め手: 王手ではないが、相手がどう受けても詰む手（必至）を探す ----
+#ifndef HQ
+#define HQ .2 // 使う時間の割合
+#endif
+#ifndef HS
+#define HS 700 // この点数以上に優勢なときだけ探す
+#endif
+#ifndef HN1
+#define HN1 400
+#endif
+static u16 hkill[8]; static double hend; static int hlim, hsure; // hkill: 直前にうまく受けられた手。次の候補でも最初に試して早く見切る  hlim: 1か所で読む量  hsure: 受かると言い切れたか
+static int mated(int ply, int lim) { // 手番側が連続王手で詰ませられるか
+  int h = mfind(G->st[ply].key); hsure = 0; if (h >= 0) { if (!G->mt[h].pn) return 1; if (!G->mt[h].dn) { hsure = 1; return 0; } }
+  uint32_t p, d; G->mn = G->mstop = 0; G->mlim = lim; G->mend = hend; mate_(ply, 1, MINF, MINF, &p, &d); G->mlim = 0; hsure = d == 0; return p == 0;
+}
+static int allmate(int ply, int dep) { // 相手の番。どう指しても、こちらが詰ませられるか
+  u16 l[600]; int sd = G->side, c = in_check(sd), n = c ? gen_evasions(l, c) : gen(l, 3, 0);
+  for (int pass = 0; pass < 2; pass++) for (int i = 0; i < n; i++) {
+    int m = l[i]; if ((m == hkill[ply]) == pass) continue; if (now() > hend) { hsure = 0; return 0; }
+    do_move(m, ply); if (in_check(sd) || ((m >> 7) == 81 + FU && !has_evasion(ply + 1))) { undo_move(ply); continue; }
+    int us = G->side, ck = in_check(us), ok = 0;
+    if (!ck || dep <= 0) ok = mated(ply + 1, hlim);
+    else { // 逆に王手をされたら、受けたうえで、まだ決まっているかを見る
+      ok = mated(ply + 1, HN1); u16 e[600]; int k = ok ? 0 : gen_evasions(e, ck);
+      for (int j = 0; j < k && !ok; j++) { do_move(e[j], ply + 1); if (!in_check(us) && !((e[j] >> 7) == 81 + FU && !has_evasion(ply + 2))) ok = allmate(ply + 2, dep - 1); undo_move(ply + 1); }
+      hsure = 0;
+    }
+    undo_move(ply); if (!ok) { hkill[ply] = m; return 0; }
+  }
+  return 1;
+}
+static int quietwin(double ms, int first) { // 見つかればその手。first: 読みが選んだ手（先に調べる）
+  int rn = G->io[128], n = 0; u16 c[600]; hend = now() + ms; for (int i = 0; i < 8; i++) hkill[i] = 0;
+  for (int i = -1; i < rn && now() < hend; i++) { // まず「次に詰ますぞ」という手（詰めろ）だけを残す
+    int m = i < 0 ? first : G->io[129 + i]; if (i >= 0 && m == first) continue;
+    do_move(m, 0); int ok = 0; if (!in_check(G->side)) { do_null(1); ok = mated(2, HN1); G->side ^= 1; } undo_move(0); if (ok) c[n++] = m;
+  }
+  G->io[6] = n; for (hlim = 1500; hlim < 200000 && now() < hend; hlim *= 5) for (int i = 0; i < n && now() < hend; i++) { if (!c[i]) continue; do_move(c[i], 0); int ok = allmate(1, 2); undo_move(0); if (ok) return c[i]; if (hsure) c[i] = 0; }
+  return 0;
+}
 static int waste(int m) { int sd = G->side; if (see(m) >= 0) return 0; do_move(m, 0); int c = in_check(G->side); undo_move(0); return c; } // 駒をただで捨てる王手
 // io[121]=詰み探しに使う時間（％、0なら使わない）。自分の詰み → ふつうの読み → 選んだ手の先に見落とした詰みがないかの点検（あれば読み直す）
 API(go) int go(double ms, int maxd) {
   int t = G->io[121], rn = G->io[128], nodes = 0; G->useMt = t > 0; if (!t) return go_(ms, maxd);
   double t0 = now(); int mm = mate(ms * t / 100), ml = G->io[4], ok = 0, m; nodes = G->mn; for (int i = 0; i < rn; i++) ok |= G->io[129 + i] == mm; if (!ok) mm = 0;
+  if (mm && SH > 0) { int o = mm; mm = shorter(mm, ml, ms * SH); ml = G->io[4]; ok = 0; for (int i = 0; i < rn; i++) ok |= G->io[129 + i] == mm; if (!ok) mm = o; G->io[1] = ml; G->io[2] = MATE - ml; G->io[3] = nodes; return mm; }
   if (mm && ml <= 5) { G->io[1] = ml; G->io[2] = MATE - ml; G->io[3] = nodes; return mm; }
   ms -= now() - t0; m = go_(mm ? ms * .3 : ms, maxd); nodes += G->io[3];
   if (mm) { if (G->io[2] < MATE - ml) { m = mm; G->io[1] = ml; G->io[2] = MATE - ml; } G->io[3] = nodes; return m; }
   for (int i = 0; i < 8 && iabs(G->io[2]) < MATE - 500 && now() - t0 < ms * 1.6 && verify(m, ms * VF); i++) { m = go_(ms * RE, maxd); nodes += G->io[3]; }
+  if (HQ > 0 && G->io[2] >= HS && G->io[2] < MATE - 500) { int q = quietwin(ms * HQ, m); if (q) { m = q; G->io[2] = MATE - 40; } }
   if (G->io[2] < -1500 && waste(m)) { // 負けかけているときに、駒を捨てるだけの王手で先のばししない
     int sc = G->io[2], dp = G->io[1], k = 0, w = 0, sv[600]; for (int i = 0; i < rn; i++) sv[i] = G->io[129 + i];
     for (int i = 0; i < rn; i++) if (waste(sv[i])) w++; else G->io[129 + k++] = sv[i];

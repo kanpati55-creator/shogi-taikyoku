@@ -125,7 +125,7 @@ fieldset{border:0;padding:0;margin:0}legend{font-weight:600;padding:0 0 6px}
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <linearGradient id="wood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbe2ab"/><stop offset="1" stop-color="#e5b361"/></linearGradient></defs></svg>
-<header><h1>将棋</h1><small id="ver">12/26 9:38版</small><p id="info"></p></header>
+<header><h1>将棋</h1><small id="ver">12/26 11:01版</small><p id="info"></p></header>
 <main>
   <div id="status" role="status"></div>
   <section class="hand" id="opp" aria-label="相手の持ち駒"></section>
@@ -911,7 +911,7 @@ function loadPro() {
   if (pro || proBad) return Promise.resolve(pro);
   return proWait = proWait || new Promise(ok => {
     const s = document.createElement('script'), un = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
-    s.src = 'pro.js?v=6a2e69b2'; s.onerror = () => { proWait = null; proMiss = true; s.remove(); ok(null); };
+    s.src = 'pro.js?v=b7e6a0c7'; s.onerror = () => { proWait = null; proMiss = true; s.remove(); ok(null); };
     s.onload = () => { try { pro = { wasm: un(SHOGI_PRO.wasm), net: un(SHOGI_PRO.net), book: SHOGI_PRO.book }; proMiss = false; } catch (e) { proWait = null; } s.remove(); ok(pro); };
     document.head.append(s);
   });
